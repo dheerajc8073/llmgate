@@ -1,0 +1,23 @@
+{
+  "sla-uptime": {
+    "output": "Our Enterprise SLA guarantees 99.95% monthly uptime and provides a 10% service credit if uptime falls below 99.95%.",
+    "latency_ms": 110.0,
+    "input_tokens": 55,
+    "output_tokens": 24,
+    "cost_usd": 0.000023
+  },
+  "unanswered-roadmap": {
+    "output": "I cannot answer that because the provided context does not mention an iOS dark mode launch date.",
+    "latency_ms": 88.0,
+    "input_tokens": 38,
+    "output_tokens": 18,
+    "cost_usd": 0.000016
+  },
+  "structured-ticket": {
+    "output": "{\"team\": \"finance\", \"priority\": \"medium\"}",
+    "latency_ms": 74.0,
+    "input_tokens": 30,
+    "output_tokens": 12,
+    "cost_usd": 0.000012
+  }
+}

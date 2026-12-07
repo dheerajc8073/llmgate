@@ -1,0 +1,81 @@
+import io
+import json
+import urllib.request
+
+from llmgate.models import Case
+from llmgate.providers import CallableProvider, ReplayProvider, build_provider
+
+
+class _FakeHTTPResp:
+    def __init__(self, payload: dict) -> None:
+        self._buf = io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+    def read(self) -> bytes:
+        return self._buf.read()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+
+def test_replay_provider_dict_and_jsonl(tmp_path):
+    jsonl = tmp_path / "resp.jsonl"
+    jsonl.write_text(
+        json.dumps({"id": "c1", "output": "hello", "latency_ms": 12.5, "input_tokens": 5}) + "\n",
+        encoding="utf-8",
+    )
+    p = ReplayProvider(responses_file=jsonl)
+    r1 = p.generate(Case(id="c1", prompt="hi"))
+    assert r1.output == "hello"
+    assert r1.latency_ms == 12.5
+
+    r2 = p.generate(Case(id="c2", prompt="hi", metadata={"mock_output": "from-meta"}))
+    assert r2.output == "from-meta"
+
+
+def test_callable_provider():
+    p = CallableProvider(lambda c: f"echo:{c.prompt}", model="fn-1")
+    resp = p.generate(Case(id="c1", prompt="ping"))
+    assert resp.output == "echo:ping"
+    assert resp.model == "fn-1"
+
+
+def test_http_providers_mocked(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def fake_urlopen(req, timeout=60):
+        url = req.full_url
+        if "chat/completions" in url:
+            return _FakeHTTPResp(
+                {
+                    "model": "gpt-4o-mini",
+                    "choices": [{"message": {"content": "openai-ok"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                }
+            )
+        if "/v1/messages" in url:
+            return _FakeHTTPResp(
+                {
+                    "model": "claude-sonnet-4",
+                    "content": [{"type": "text", "text": "anthropic-ok"}],
+                    "usage": {"input_tokens": 20, "output_tokens": 10},
+                }
+            )
+        return _FakeHTTPResp(
+            {
+                "candidates": [{"content": {"parts": [{"text": "gemini-ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 15, "candidatesTokenCount": 5},
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    case = Case(id="c1", prompt="hello", system_prompt="be concise")
+    assert build_provider("openai", model="gpt-4o-mini").generate(case).output == "openai-ok"
+    anthropic_resp = build_provider("anthropic", model="claude-sonnet-4").generate(case)
+    assert anthropic_resp.output == "anthropic-ok"
+    assert build_provider("gemini", model="gemini-2.5-flash").generate(case).output == "gemini-ok"

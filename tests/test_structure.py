@@ -1,0 +1,65 @@
+from llmgate.evaluators import run_check
+from llmgate.models import Case, CheckSpec, ProviderResponse
+
+
+def test_contains_and_not_contains():
+    case = Case(id="st1", prompt="p")
+    resp = ProviderResponse(output="Refund within 30 days with receipt.")
+    assert run_check(
+        case, resp, CheckSpec("contains", {"values": ["30 days", "receipt"]})
+    ).passed
+    assert not run_check(
+        case, resp, CheckSpec("contains", {"values": ["30 days", "warranty"]})
+    ).passed
+    assert run_check(
+        case, resp, CheckSpec("not_contains", {"values": ["forbidden"]})
+    ).passed
+    assert not run_check(
+        case, resp, CheckSpec("not_contains", {"values": ["receipt"]})
+    ).passed
+
+
+def test_regex_and_exact_match():
+    case = Case(id="st2", prompt="p", expected_output="OK")
+    resp = ProviderResponse(output="  ok  ")
+    assert run_check(
+        case, resp, CheckSpec("regex", {"pattern": r"^\s*ok\s*$", "flags": "i"})
+    ).passed
+    assert not run_check(case, resp, CheckSpec("exact_match")).passed
+    assert run_check(
+        case, resp, CheckSpec("exact_match", {"case_sensitive": False})
+    ).passed
+
+
+def test_json_valid_fenced_and_type_checks():
+    case = Case(id="st3", prompt="p")
+    fenced = ProviderResponse(output='```json\n{"team": "billing", "count": 2, "ok": true}\n```')
+    assert run_check(
+        case,
+        fenced,
+        CheckSpec(
+            "json_valid",
+            {"required_keys": ["team", "count"], "schema": {"team": "str", "count": "int"}},
+        ),
+    ).passed
+
+    bool_as_int = ProviderResponse(output='{"count": true}')
+    res = run_check(case, bool_as_int, CheckSpec("json_valid", {"schema": {"count": "int"}}))
+    assert not res.passed
+
+
+def test_word_latency_cost_and_token_budgets():
+    case = Case(id="st4", prompt="p")
+    resp = ProviderResponse(
+        output="one two three",
+        latency_ms=150.0,
+        input_tokens=40,
+        output_tokens=10,
+        cost_usd=0.002,
+    )
+    assert run_check(case, resp, CheckSpec("max_words", {"limit": 3})).passed
+    assert run_check(case, resp, CheckSpec("min_words", {"limit": 3})).passed
+    assert not run_check(case, resp, CheckSpec("max_words", {"limit": 2})).passed
+    assert run_check(case, resp, CheckSpec("max_latency_ms", {"limit": 200})).passed
+    assert not run_check(case, resp, CheckSpec("max_cost_usd", {"limit": 0.001})).passed
+    assert run_check(case, resp, CheckSpec("max_tokens", {"limit": 50})).passed

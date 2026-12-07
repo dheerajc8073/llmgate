@@ -1,0 +1,124 @@
+"""Terminal, JSON, JUnit XML, and GitHub Markdown reporters."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+
+from llmgate.models import EvalReport
+
+
+def render_console(report: EvalReport, console: Console | None = None) -> None:
+    """Print an intuitive summary table and failure details to the terminal."""
+    out = console or Console()
+    s = report.summary
+    status_style = "bold green" if report.gate_passed else "bold red"
+    status_label = "GATE PASSED" if report.gate_passed else "GATE FAILED"
+
+    out.print(
+        Panel.fit(
+            f"[{status_style}]{status_label}[/{status_style}]  |  "
+            f"Suite: [bold]{report.suite_name}[/bold]  |  "
+            f"Provider: [cyan]{report.provider}:{report.model}[/cyan]\n"
+            f"Cases: {s.passed}/{s.total} passed ({s.pass_rate:.1%})  |  "
+            f"Tokens: {s.total_tokens}  |  Cost: ${s.total_cost_usd:.5f}  |  "
+            f"p95: {s.p95_latency_ms:.1f} ms",
+            border_style="green" if report.gate_passed else "red",
+        )
+    )
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("Case ID", style="cyan")
+    table.add_column("Status")
+    table.add_column("Checks")
+    table.add_column("Latency", justify="right")
+    table.add_column("Details")
+
+    for res in report.results:
+        badge = "[green]PASS[/green]" if res.passed else "[red]FAIL[/red]"
+        passed_checks = sum(1 for c in res.checks if c.passed)
+        failed_notes = [f"{c.check_type}: {c.reason}" for c in res.checks if not c.passed]
+        detail_text = " | ".join(failed_notes) if failed_notes else "All checks passed"
+        table.add_row(
+            res.case_id,
+            badge,
+            f"{passed_checks}/{len(res.checks)}",
+            f"{res.latency_ms:.1f} ms",
+            detail_text,
+        )
+
+    out.print(table)
+
+    if report.gate_failures:
+        out.print("[bold red]Gate threshold violations:[/bold red]")
+        for msg in report.gate_failures:
+            out.print(f"  - {msg}")
+
+
+def to_junit_xml(report: EvalReport) -> str:
+    """Serialize EvalReport to JUnit XML for CI test reporting."""
+    s = report.summary
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        (
+            f'<testsuite name="{escape(report.suite_name)}" '
+            f'tests="{s.total}" failures="{s.failed}" errors="0" '
+            f'time="{sum(r.latency_ms for r in report.results) / 1000.0:.3f}">'
+        ),
+    ]
+    for res in report.results:
+        sec = res.latency_ms / 1000.0
+        lines.append(
+            f'  <testcase classname="{escape(report.suite_name)}" '
+            f'name="{escape(res.case_id)}" time="{sec:.3f}">'
+        )
+        if not res.passed:
+            msgs = [f"[{c.check_type}] {c.reason}" for c in res.checks if not c.passed]
+            joined = escape("\n".join(msgs))
+            lines.append(f'    <failure message="{joined}">{joined}</failure>')
+        lines.append("  </testcase>")
+    lines.append("</testsuite>")
+    return "\n".join(lines) + "\n"
+
+
+def to_markdown_summary(report: EvalReport) -> str:
+    """Render a compact Markdown report suitable for GitHub Actions step summaries."""
+    s = report.summary
+    icon = "PASS" if report.gate_passed else "FAIL"
+    lines = [
+        f"## `llmgate` [{icon}] — {report.suite_name}",
+        "",
+        (
+            f"- **Provider / Model:** `{report.provider}:{report.model}`\n"
+            f"- **Pass Rate:** {s.passed}/{s.total} ({s.pass_rate:.1%})\n"
+            f"- **Total Tokens / Cost:** {s.total_tokens} tokens / `${s.total_cost_usd:.5f}`\n"
+            f"- **Latency (avg / p95):** {s.avg_latency_ms:.1f} ms / {s.p95_latency_ms:.1f} ms"
+        ),
+        "",
+        "| Case | Status | Checks | Notes |",
+        "|------|--------|--------|-------|",
+    ]
+    for res in report.results:
+        status = "PASS" if res.passed else "FAIL"
+        passed_checks = sum(1 for c in res.checks if c.passed)
+        failed_notes = "; ".join(f"{c.check_type}: {c.reason}" for c in res.checks if not c.passed)
+        note = failed_notes or "OK"
+        lines.append(f"| `{res.case_id}` | {status} | {passed_checks}/{len(res.checks)} | {note} |")
+
+    if report.gate_failures:
+        lines.append("")
+        lines.append("**Gate Failures:**")
+        for msg in report.gate_failures:
+            lines.append(f"- {msg}")
+    return "\n".join(lines) + "\n"
+
+
+def write_text(path: str | Path, content: str) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8", newline="\n")
+    return target

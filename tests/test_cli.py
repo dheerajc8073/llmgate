@@ -1,0 +1,73 @@
+from typer.testing import CliRunner
+
+from llmgate.cli import app
+
+runner = CliRunner()
+
+
+def test_cli_init_and_run(tmp_path):
+    res_init = runner.invoke(app, ["init", str(tmp_path)])
+    assert res_init.exit_code == 0
+    assert (tmp_path / "llmgate.yaml").exists()
+
+    report_file = tmp_path / "out" / "report.json"
+    junit_file = tmp_path / "out" / "junit.xml"
+    md_file = tmp_path / "out" / "summary.md"
+
+    res_run = runner.invoke(
+        app,
+        [
+            "run",
+            str(tmp_path / "llmgate.yaml"),
+            "--report",
+            str(report_file),
+            "--junit",
+            str(junit_file),
+            "--markdown",
+            str(md_file),
+        ],
+    )
+    assert res_run.exit_code == 0
+    assert report_file.exists()
+    assert junit_file.exists()
+    assert md_file.exists()
+
+    res_diff = runner.invoke(app, ["diff", str(report_file), str(report_file)])
+    assert res_diff.exit_code == 0
+
+
+def test_cli_check_text_passes_and_fails():
+    ok = runner.invoke(
+        app,
+        [
+            "check-text",
+            "--output",
+            "Our SLA guarantees 99.95% uptime.",
+            "--context",
+            "Enterprise SLA guarantees 99.95% monthly uptime.",
+            "--check",
+            "groundedness",
+            "--check",
+            "no_pii",
+        ],
+    )
+    assert ok.exit_code == 0
+
+    bad = runner.invoke(
+        app,
+        [
+            "check-text",
+            "--output",
+            "Email me at leak@example.com",
+            "--check",
+            "no_pii",
+        ],
+    )
+    assert bad.exit_code == 1
+
+
+def test_cli_checks_list():
+    res = runner.invoke(app, ["checks"])
+    assert res.exit_code == 0
+    assert "groundedness" in res.stdout
+    assert "injection_safe" in res.stdout

@@ -1,0 +1,15 @@
+name: rag-groundedness-example
+provider:
+  name: replay
+  model: replay-rag-v1
+  responses_file: rag_responses.json
+
+default_checks:
+  - type: no_pii
+  - type: no_secrets
+
+gate:
+  min_pass_rate: 1.0
+  max_p95_latency_ms: 500
+
+cases_file: rag_cases.jsonl
