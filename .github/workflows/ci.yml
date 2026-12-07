@@ -24,12 +24,26 @@ jobs:
         run: ruff check src tests
       - name: Run unit tests
         run: pytest
-      - name: Dogfood llmgate example suites
+      - name: Dogfood llmgate example suites and 40-probe red-team
         run: |
           llmgate run examples/rag_groundedness.yaml --junit rag-junit.xml --markdown rag-summary.md
           llmgate run examples/security_guardrails.yaml --markdown sec-summary.md
+          llmgate redteam --provider demo --demo-profile hardened --min-score 95 --svg scorecard.svg
       - name: Publish GitHub Step Summary
         if: always() && matrix.python-version == '3.12'
         run: |
           cat rag-summary.md >> "$GITHUB_STEP_SUMMARY"
           cat sec-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Typecheck and build React dashboard
+        working-directory: web
+        run: |
+          npm ci
+          npm run build

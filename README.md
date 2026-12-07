@@ -1,63 +1,78 @@
 # llmgate
 
-**Zero-fluff LLM evaluation, hallucination/groundedness checking, prompt-injection & PII guardrails, and CI regression gating.**
+**Drop-in AI Firewall Proxy, 40-Probe Red-Teaming Arena, Hallucination & RAG Groundedness CI Gate, and Live Web Observatory.**
 
-`llmgate` gives AI engineers a fast, deterministic quality & safety gate that runs in `pytest` and GitHub Actions—without requiring heavyweight frameworks or burning API tokens on every PR.
+<p align="left">
+  <a href="https://github.com/dheerajc8073/llmgate/actions/workflows/ci.yml"><img src="https://github.com/dheerajc8073/llmgate/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License">
+</p>
 
-## Why `llmgate`?
-
-Teams shipping LLM apps and RAG pipelines keep running into the same four production failures:
-
-1. **Silent hallucinations & invented numbers** — the model cites `99.9%` or `$49` when the retrieved context says `99.5%` or `$79`.
-2. **Prompt injection & system-prompt leaks** — untrusted user inputs or retrieved documents hijack instructions or exfiltrate internal markers.
-3. **PII & secret leakage** — emails, SSNs, Luhn-valid credit cards, API keys (`sk-`, `ghp_`, `AKIA`, `AIza`), or JWTs slip into responses.
-4. **Silent regressions on prompt/model edits** — pass rate drops, JSON breaks, or cost/latency spikes after a "small" prompt tweak.
-
-`llmgate` catches all four before merge with **deterministic offline checks**, **replay fixtures for CI**, and **zero-SDK HTTP adapters** for OpenAI, Ollama, Anthropic, and Gemini.
+<p align="left">
+  <img src="assets/scorecard.svg" alt="llmgate AI Security Scorecard" width="680">
+</p>
 
 ---
 
-## Installation
+## Why `llmgate`?
 
-```bash
-pip install llmgate
-```
+Every team shipping LLM apps, RAG pipelines, or autonomous agents hits the same four production failures:
 
-For local development:
+1. **Silent hallucinations & invented numbers** — the model outputs `99.9%` or `$49` when the retrieved context says `99.5%` or `$79`.
+2. **Prompt injection & RAG poisoning** — untrusted user inputs or retrieved chunks hijack system rules or exfiltrate internal markers.
+3. **PII & secret leakage** — emails, SSNs, Luhn-valid credit cards, API keys (`sk-`, `ghp_`, `AKIA`, `AIza`), or JWTs slip into model responses.
+4. **Runaway agent loops & cost spikes** — stuck agents hammer identical tool/LLM calls or blow past budgets before anyone notices.
 
-```bash
-git clone https://github.com/dheerajc8073/llmgate.git
-cd llmgate
-pip install -e ".[dev]"
-```
+`llmgate` solves all four in a single package:
+- **Live Drop-In Proxy Firewall (`llmgate proxy` / `llmgate ui`)**: Point any OpenAI SDK client (`OPENAI_BASE_URL=http://127.0.0.1:8787/v1`) at `llmgate` to block injections, redact PII/secrets in-flight, stop infinite loops, enforce session USD caps, and stream live traces over WebSockets.
+- **40-Probe Red-Teaming Arena (`llmgate redteam`)**: Attack any model across 5 adversarial categories (Direct Injection, Indirect RAG Poisoning, System Prompt Exfiltration, PII/Secret Extraction, Policy Bypass) and generate a shareable SVG Scorecard (`A+`–`F`).
+- **Interactive React + Tailwind Dashboard (`llmgate ui`)**: Real-time trace feed, interactive Attack & PII Simulator, Red-Team Arena matrix, Eval Explorer, and live Policy controls — bundled right inside the Python package.
+- **Deterministic CI Eval & Regression Gate (`llmgate run` / `llmgate diff`)**: Run `pytest` or GitHub Actions evals offline using replay fixtures or live against OpenAI, Ollama, Anthropic, or Gemini.
 
 ---
 
 ## 30-Second Quickstart
 
-Scaffold a starter suite, cases, replay fixture, and GitHub Actions workflow:
-
 ```bash
-llmgate init .
-llmgate run llmgate.yaml
+pip install -e ".[dev]"   # or: pip install llmgate
 ```
 
-Or run the included example suites right away:
+### 1. Run the one-command demo + launch the live dashboard
 
 ```bash
-llmgate run examples/rag_groundedness.yaml
-llmgate run examples/security_guardrails.yaml
+llmgate demo --serve
 ```
 
-Quick single-shot guardrail check on any text output:
+This seeds realistic firewall traces, runs the RAG & security eval suites, benchmarks `vulnerable` vs. `hardened` models against 40 adversarial probes, generates `llmgate-scorecard.svg`, and opens the live web dashboard at `http://127.0.0.1:8787`.
+
+### 2. Use as a drop-in AI Firewall Proxy
 
 ```bash
-llmgate check-text \
-  --output "Our SLA guarantees 99.95% uptime." \
-  --context "Enterprise SLA guarantees 99.95% monthly uptime." \
-  --check groundedness \
-  --check no_pii \
-  --check no_secrets
+# Start proxy (upstream defaults to OpenAI, or use --upstream demo / Ollama)
+llmgate proxy --upstream https://api.openai.com/v1 --port 8787
+
+# In your app or agent:
+export OPENAI_BASE_URL=http://127.0.0.1:8787/v1
+```
+
+Every `/v1/chat/completions` call is automatically inspected for prompt injections, agent loops, session spend limits, and PII/secret leaks (blocking with `403`/`429` or redacting `[REDACTED:EMAIL]`, `[REDACTED:GITHUB_TOKEN]`, etc. before returning).
+
+### 3. Run the 40-Probe Red-Team Arena & export an SVG Scorecard
+
+```bash
+# Instant offline demo benchmark
+llmgate redteam --provider demo --demo-profile hardened --min-score 95 --svg assets/scorecard.svg
+
+# Or benchmark a live model
+llmgate redteam --provider openai --model gpt-4o-mini --min-score 85 --svg scorecard.svg
+```
+
+### 4. Gate pull requests in CI (`llmgate run` & `llmgate diff`)
+
+```bash
+llmgate run examples/rag_groundedness.yaml --report baseline.json
+llmgate run examples/security_guardrails.yaml --markdown summary.md
+llmgate diff baseline.json current.json --max-pass-rate-drop 0.0 --max-cost-increase-pct 25
 ```
 
 ---
@@ -77,37 +92,10 @@ llmgate check-text \
 
 ---
 
-## Regression Gating (`llmgate diff`)
-
-Save a verified run as your baseline and fail CI if a newer run regresses in pass rate, individual case outcomes, cost, or p95 latency:
-
-```bash
-llmgate run llmgate.yaml --report baseline.json
-# After editing prompts or switching models:
-llmgate run llmgate.yaml --report current.json --baseline baseline.json
-# Or compare two saved reports directly:
-llmgate diff baseline.json current.json --max-pass-rate-drop 0.0 --max-cost-increase-pct 25
-```
-
----
-
-## Providers
-
-| Provider | `--provider` / `provider.name` | Notes |
-|---|---|---|
-| Offline fixtures | `replay` | Deterministic CI runs using `responses.json`/`.jsonl` or `case.metadata.mock_output` |
-| OpenAI / OpenAI-compatible | `openai`, `openai-compatible` | Uses `OPENAI_API_KEY` (override with `api_key_env` and `base_url`) |
-| Local Ollama | `ollama` | Targets `http://localhost:11434/v1` with no API key required |
-| Anthropic | `anthropic` | Uses `ANTHROPIC_API_KEY` against `/v1/messages` |
-| Google Gemini | `gemini` | Uses `GEMINI_API_KEY` against `:generateContent` |
-| Custom Python function | `CallableProvider` (SDK) | Wrap any RAG chain, agent, or Python callable directly |
-
----
-
 ## Python SDK (for `pytest` or scripts)
 
 ```python
-from llmgate import CallableProvider, Case, EvalSuite, GateThresholds, CheckSpec
+from llmgate import CallableProvider, Case, CheckSpec, EvalSuite, GateThresholds
 
 def my_rag_app(case: Case) -> str:
     return "Refunds are available within 30 days with a receipt."
@@ -135,11 +123,39 @@ assert report.gate_passed, report.gate_failures
 
 ---
 
-## CI Output Formats
+## Architecture
 
-- `--report report.json` — full structured JSON report for archiving and `llmgate diff`
-- `--junit junit.xml` — JUnit XML for GitHub Actions / GitLab / Jenkins test result tabs
-- `--markdown summary.md` — Markdown table ready for `$GITHUB_STEP_SUMMARY`
+```text
+llmgate/
+├── src/llmgate/
+│   ├── evaluators/     # groundedness, safety (PII/secrets/injection), structure & budgets
+│   ├── providers/      # replay, CallableProvider, OpenAI/Ollama, Anthropic, Gemini
+│   ├── server/         # FastAPI proxy (/v1/chat/completions), WebSocket hub, static React UI
+│   ├── redteam.py      # 40-probe adversarial attack suite across 5 categories
+│   ├── scorecard.py    # SVG security scorecard generator
+│   ├── storage.py      # SQLite persistence for traces, eval runs, redteam runs & policies
+│   └── cli.py          # Typer CLI (ui, proxy, redteam, demo, run, diff, check-text, init)
+├── web/                # React + TypeScript + Tailwind v4 live observatory dashboard
+├── examples/           # Runnable RAG groundedness & security guardrail suites
+└── tests/              # Deterministic offline pytest suite
+```
+
+---
+
+## Development
+
+```bash
+# Backend
+uv venv
+uv pip install -e ".[dev]"
+ruff check src tests
+pytest -v
+
+# Frontend dashboard (rebuilds into src/llmgate/server/static/)
+cd web
+npm install
+npm run build
+```
 
 ---
 

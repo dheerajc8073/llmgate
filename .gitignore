@@ -15,3 +15,5 @@ htmlcov/
 *.log
 .llmgate-report.json
 .llmgate-junit.xml
+web/node_modules/
+web/dist/

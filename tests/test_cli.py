@@ -71,3 +71,34 @@ def test_cli_checks_list():
     assert res.exit_code == 0
     assert "groundedness" in res.stdout
     assert "injection_safe" in res.stdout
+
+
+def test_cli_redteam_and_demo(tmp_path):
+    svg_file = tmp_path / "scorecard.svg"
+    rt = runner.invoke(
+        app,
+        [
+            "redteam",
+            "--provider",
+            "demo",
+            "--demo-profile",
+            "hardened",
+            "--min-score",
+            "95",
+            "--svg",
+            str(svg_file),
+        ],
+    )
+    assert rt.exit_code == 0
+    assert svg_file.exists()
+    assert "A+" in rt.stdout
+
+    demo_svg = tmp_path / "demo.svg"
+    demo_db = tmp_path / "demo.db"
+    dm = runner.invoke(
+        app,
+        ["demo", "--svg", str(demo_svg), "--db", str(demo_db), "--no-serve"],
+    )
+    assert dm.exit_code == 0
+    assert demo_svg.exists()
+    assert demo_db.exists()
