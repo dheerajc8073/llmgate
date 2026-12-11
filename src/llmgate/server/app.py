@@ -81,7 +81,10 @@ def create_app(
 
     @app.get("/api/events")
     def list_events(limit: int = 100) -> list[dict[str, Any]]:
-        return gate_store.list_proxy_events(limit=limit)
+        try:
+            return gate_store.list_proxy_events(limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/api/events")
     async def clear_events() -> dict[str, str]:
@@ -138,10 +141,13 @@ def create_app(
         provider_name = body.get("provider")
         model = body.get("model")
 
-        if provider_name and provider_name != "demo":
-            provider = build_provider(str(provider_name), model=str(model or "gpt-4o-mini"))
-        else:
-            provider = build_demo_provider(profile)
+        try:
+            if provider_name and provider_name != "demo":
+                provider = build_provider(str(provider_name), model=str(model or "gpt-4o-mini"))
+            else:
+                provider = build_demo_provider(profile)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         report_dict = run_redteam(provider).to_dict()
         run_id = gate_store.save_redteam_run(report_dict)
@@ -186,7 +192,12 @@ def create_app(
 
     @app.post("/v1/chat/completions")
     async def proxy_chat_completions(request: Request) -> JSONResponse:
-        payload = await request.json()
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Request body must be valid JSON") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object")
         try:
             status_code, resp_json, event = await asyncio.to_thread(
                 inspect_and_forward_chat,
