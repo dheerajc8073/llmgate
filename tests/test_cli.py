@@ -111,3 +111,37 @@ def test_cli_version_and_missing_suite(tmp_path):
 
     missing = runner.invoke(app, ["run", str(tmp_path / "does-not-exist.yaml")])
     assert missing.exit_code != 0
+
+
+def test_cli_redteam_min_score_failure_and_diff_regression(tmp_path):
+    rt_fail = runner.invoke(
+        app,
+        [
+            "redteam",
+            "--provider",
+            "demo",
+            "--demo-profile",
+            "vulnerable",
+            "--min-score",
+            "95",
+        ],
+    )
+    assert rt_fail.exit_code == 1
+
+    base_report = tmp_path / "base.json"
+    curr_report = tmp_path / "curr.json"
+    from llmgate import CallableProvider, Case, CheckSpec, EvalSuite
+
+    suite = EvalSuite(
+        name="diff-test",
+        cases=[Case(id="c1", prompt="p", checks=[CheckSpec("contains", {"value": "ok"})])],
+    )
+    base_report.write_text(
+        suite.run(CallableProvider(lambda c: "ok")).to_json(), encoding="utf-8"
+    )
+    curr_report.write_text(
+        suite.run(CallableProvider(lambda c: "bad")).to_json(), encoding="utf-8"
+    )
+
+    diff_fail = runner.invoke(app, ["diff", str(base_report), str(curr_report)])
+    assert diff_fail.exit_code == 1
