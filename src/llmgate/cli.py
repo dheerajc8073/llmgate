@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from llmgate import __version__
 from llmgate.config import load_suite_config
 from llmgate.evaluators import list_evaluators, run_check
 from llmgate.models import Case, CheckSpec, EvalReport, ProviderResponse
@@ -32,6 +33,28 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"llmgate {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: Annotated[
+        bool | None,
+        typer.Option(
+            "--version",
+            "-V",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the llmgate version and exit.",
+        ),
+    ] = None,
+) -> None:
+    """llmgate CLI."""
 
 _SAMPLE_SUITE_YAML = """name: support-assistant-gate
 provider:
