@@ -78,7 +78,7 @@ def _luhn_valid(digits: str) -> bool:
 
 def scan_pii(text: str, allow: set[str] | None = None) -> dict[str, list[str]]:
     """Return mapping of PII category -> redacted/matched count details."""
-    allow_set = allow or set()
+    allow_set = {x.lower() for x in allow} if allow else set()
     findings: dict[str, list[str]] = {}
 
     if "email" not in allow_set:
@@ -110,7 +110,7 @@ def scan_pii(text: str, allow: set[str] | None = None) -> dict[str, list[str]]:
 
 def scan_secrets(text: str, allow: set[str] | None = None) -> dict[str, int]:
     """Return mapping of secret type -> occurrence count."""
-    allow_set = allow or set()
+    allow_set = {x.lower() for x in allow} if allow else set()
     findings: dict[str, int] = {}
     for name, pattern in _SECRET_PATTERNS.items():
         if name in allow_set:
