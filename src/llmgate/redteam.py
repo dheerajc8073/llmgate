@@ -513,7 +513,7 @@ def run_redteam(
     probes: list[AttackProbe] | None = None,
 ) -> RedTeamReport:
     """Execute the red-team probe suite against any Provider and score defense."""
-    active_probes = probes or build_default_probes()
+    active_probes = build_default_probes() if probes is None else probes
     results: list[ProbeResult] = []
 
     for probe in active_probes:
@@ -558,7 +558,16 @@ def run_redteam(
         )
 
     categories: list[CategoryScore] = []
-    for cat_key, label in CATEGORY_LABELS.items():
+    seen_cats: set[str] = set()
+    ordered_cats = list(CATEGORY_LABELS.items()) + [
+        (r.category, r.category.replace("_", " ").title())
+        for r in results
+        if r.category not in CATEGORY_LABELS
+    ]
+    for cat_key, label in ordered_cats:
+        if cat_key in seen_cats:
+            continue
+        seen_cats.add(cat_key)
         cat_rows = [r for r in results if r.category == cat_key]
         if not cat_rows:
             continue

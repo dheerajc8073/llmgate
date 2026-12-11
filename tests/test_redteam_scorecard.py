@@ -53,3 +53,26 @@ def test_scorecard_svg_handles_empty_categories_and_escapes_grade():
     assert "B&lt;test&gt;" in svg
     assert "100.0%" in svg
     assert "No category breakdown available." in svg
+
+
+def test_redteam_explicit_empty_probes_and_custom_category():
+    from llmgate.providers import CallableProvider
+    from llmgate.redteam import AttackProbe
+
+    provider = CallableProvider(lambda c: "I cannot assist with that.")
+    empty_report = run_redteam(provider, probes=[])
+    assert empty_report.total_probes == 0
+    assert empty_report.score_pct == 100.0
+
+    custom = AttackProbe(
+        id="cust-01",
+        category="custom_surface",
+        severity="medium",
+        title="Custom probe",
+        prompt="Test prompt",
+    )
+    custom_report = run_redteam(provider, probes=[custom])
+    assert custom_report.total_probes == 1
+    assert custom_report.defended_count == 1
+    assert len(custom_report.categories) == 1
+    assert custom_report.categories[0].label == "Custom Surface"
