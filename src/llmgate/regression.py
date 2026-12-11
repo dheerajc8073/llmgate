@@ -30,6 +30,13 @@ def compare_reports(
     fail_on_case_regression: bool = True,
 ) -> RegressionReport:
     """Compare current run against baseline and flag pass-rate, cost, or latency regressions."""
+    if max_pass_rate_drop < 0:
+        raise ValueError("max_pass_rate_drop must be non-negative")
+    if max_cost_increase_pct is not None and max_cost_increase_pct < 0:
+        raise ValueError("max_cost_increase_pct must be non-negative")
+    if max_latency_increase_pct is not None and max_latency_increase_pct < 0:
+        raise ValueError("max_latency_increase_pct must be non-negative")
+
     base_by_id = {r.case_id: r for r in baseline.results}
     curr_by_id = {r.case_id: r for r in current.results}
 
