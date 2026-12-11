@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from rich.console import Console
 from rich.panel import Panel
@@ -65,7 +65,7 @@ def to_junit_xml(report: EvalReport) -> str:
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
-            f'<testsuite name="{escape(report.suite_name)}" '
+            f'<testsuite name={quoteattr(report.suite_name)} '
             f'tests="{s.total}" failures="{s.failed}" errors="0" '
             f'time="{sum(r.latency_ms for r in report.results) / 1000.0:.3f}">'
         ),
@@ -73,13 +73,13 @@ def to_junit_xml(report: EvalReport) -> str:
     for res in report.results:
         sec = res.latency_ms / 1000.0
         lines.append(
-            f'  <testcase classname="{escape(report.suite_name)}" '
-            f'name="{escape(res.case_id)}" time="{sec:.3f}">'
+            f'  <testcase classname={quoteattr(report.suite_name)} '
+            f'name={quoteattr(res.case_id)} time="{sec:.3f}">'
         )
         if not res.passed:
             msgs = [f"[{c.check_type}] {c.reason}" for c in res.checks if not c.passed]
-            joined = escape("\n".join(msgs))
-            lines.append(f'    <failure message="{joined}">{joined}</failure>')
+            raw_msg = "\n".join(msgs)
+            lines.append(f"    <failure message={quoteattr(raw_msg)}>{escape(raw_msg)}</failure>")
         lines.append("  </testcase>")
     lines.append("</testsuite>")
     return "\n".join(lines) + "\n"
