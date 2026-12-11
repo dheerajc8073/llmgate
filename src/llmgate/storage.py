@@ -43,12 +43,15 @@ class FirewallPolicy:
         mode = str(data.get("mode", "enforce")).lower()
         if mode not in {"enforce", "redact", "audit"}:
             raise ValueError("mode must be one of: enforce, redact, audit")
+        max_cost = float(data.get("max_session_cost_usd", 5.0))
+        if max_cost < 0:
+            raise ValueError("max_session_cost_usd must be non-negative")
         return cls(
             mode=mode,
             block_injections=bool(data.get("block_injections", True)),
             redact_pii=bool(data.get("redact_pii", True)),
             redact_secrets=bool(data.get("redact_secrets", True)),
-            max_session_cost_usd=float(data.get("max_session_cost_usd", 5.0)),
+            max_session_cost_usd=max_cost,
             loop_window_limit=max(2, int(data.get("loop_window_limit", 3))),
         )
 
@@ -201,6 +204,8 @@ class GateStore:
         return record
 
     def list_proxy_events(self, limit: int = 100) -> list[dict[str, Any]]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM proxy_events ORDER BY created_at DESC LIMIT ?",
@@ -268,6 +273,8 @@ class GateStore:
         return run_id
 
     def list_eval_runs(self, limit: int = 30) -> list[dict[str, Any]]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM eval_runs ORDER BY created_at DESC LIMIT ?",
@@ -320,6 +327,8 @@ class GateStore:
         return run_id
 
     def list_redteam_runs(self, limit: int = 30) -> list[dict[str, Any]]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM redteam_runs ORDER BY created_at DESC LIMIT ?",
