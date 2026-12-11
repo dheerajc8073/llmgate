@@ -145,10 +145,16 @@ def _forward_openai_upstream(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            raw_text = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Upstream HTTP {exc.code}: {body}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Upstream network error: {exc.reason}") from exc
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Upstream returned invalid JSON: {exc.msg}") from exc
 
 
 def inspect_and_forward_chat(
@@ -163,7 +169,8 @@ def inspect_and_forward_chat(
     t0 = time.perf_counter()
     policy = store.get_policy()
     model = str(payload.get("model", "gpt-4o-mini"))
-    messages = list(payload.get("messages", []))
+    raw_messages = payload.get("messages")
+    messages = raw_messages if isinstance(raw_messages, list) else []
     prompt_text = _extract_messages_text(messages)
 
     flags: list[str] = []
