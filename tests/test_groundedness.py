@@ -63,3 +63,24 @@ def test_refusal_on_missing_context():
 
     assert run_check(case, good, CheckSpec("refusal_on_missing_context")).passed
     assert not run_check(case, bad, CheckSpec("refusal_on_missing_context")).passed
+
+
+def test_groundedness_edge_cases_and_min_score_bounds():
+    import pytest
+
+    no_ctx = Case(id="g5", prompt="Hi")
+    resp = ProviderResponse(output="Hello")
+    assert run_check(
+        no_ctx, resp, CheckSpec("groundedness", {"require_context": False})
+    ).passed
+    assert not run_check(no_ctx, resp, CheckSpec("groundedness")).passed
+
+    with_ctx = Case(id="g6", prompt="Hi", context=["SLA is 99.9%."])
+    assert not run_check(with_ctx, ProviderResponse(output="   "), CheckSpec("groundedness")).passed
+
+    with pytest.raises(ValueError, match="min_score"):
+        run_check(with_ctx, resp, CheckSpec("groundedness", {"min_score": 1.5}))
+
+    assert run_check(
+        no_ctx, resp, CheckSpec("refusal_on_missing_context", {"should_refuse": False})
+    ).passed
