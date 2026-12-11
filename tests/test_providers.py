@@ -96,3 +96,26 @@ def test_replay_provider_json_list_and_errors(tmp_path):
     bad_jsonl.write_text('{"output": "missing-id"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="must be an object with 'id'"):
         ReplayProvider(responses_file=bad_jsonl)
+
+
+def test_http_providers_error_paths_and_factory(monkeypatch):
+    import urllib.error
+
+    import pytest
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    p = build_provider("openai", model="gpt-4o-mini")
+    with pytest.raises(RuntimeError, match="Missing API key"):
+        p.generate(Case(id="e1", prompt="hi"))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    def raise_url_error(req, timeout=60):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", raise_url_error)
+    with pytest.raises(RuntimeError, match="Network error"):
+        p.generate(Case(id="e2", prompt="hi"))
+
+    with pytest.raises(ValueError, match="Unsupported provider"):
+        build_provider("unknown-provider")
