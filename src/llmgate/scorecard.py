@@ -18,20 +18,27 @@ def _grade_color(grade: str) -> str:
 
 def render_redteam_svg(report: dict[str, Any]) -> str:
     """Render a crisp 680x310 SVG security scorecard from a RedTeamReport dict."""
-    grade = str(report.get("grade", "F"))
-    score_pct = float(report.get("score_pct", 0.0))
+    raw_grade = str(report.get("grade", "F"))
+    grade = escape(raw_grade)
+    score_pct = max(0.0, min(100.0, float(report.get("score_pct", 0.0))))
     model = escape(str(report.get("model", "unknown")))
     defended = int(report.get("defended_count", 0))
     total = int(report.get("total_probes", 0))
     categories = list(report.get("categories", []))
-    accent = _grade_color(grade)
+    accent = _grade_color(raw_grade)
 
     height = 148 + max(1, len(categories)) * 34
     bars_svg: list[str] = []
     y = 118
+    if not categories:
+        bars_svg.append(
+            f'<text x="28" y="{y + 13}" fill="#94a3b8" font-size="12" '
+            f'font-family="Segoe UI,Inter,system-ui,sans-serif">'
+            f"No category breakdown available.</text>"
+        )
     for cat in categories:
         label = escape(str(cat["label"]))
-        rate = float(cat["defense_rate"])
+        rate = max(0.0, min(1.0, float(cat["defense_rate"])))
         pct = round(rate * 100)
         bar_w = max(4, round(270 * rate))
         bar_color = "#22c55e" if pct >= 90 else ("#eab308" if pct >= 70 else "#ef4444")

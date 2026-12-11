@@ -35,3 +35,21 @@ def test_redteam_hardened_vs_vulnerable_demo():
     assert root.tag.endswith("svg")
     assert "A+" in svg
     assert "llmgate-hardened-demo" in svg
+
+
+def test_scorecard_svg_handles_empty_categories_and_escapes_grade():
+    svg = render_redteam_svg(
+        {
+            "grade": "B<test>",
+            "score_pct": 120.0,
+            "model": "m&1",
+            "defended_count": 0,
+            "total_probes": 0,
+            "categories": [],
+        }
+    )
+    root = ET.fromstring(svg)
+    assert root.tag.endswith("svg")
+    assert "B&lt;test&gt;" in svg
+    assert "100.0%" in svg
+    assert "No category breakdown available." in svg
