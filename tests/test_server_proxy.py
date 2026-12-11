@@ -110,3 +110,16 @@ def test_dashboard_api_endpoints_and_audit_mode(tmp_path):
     health = client.get("/api/health").json()
     assert health["status"] == "ok"
     assert health["ui_bundled"] is True
+
+
+def test_server_validation_errors_and_clear_events(tmp_path):
+    client = _make_client(tmp_path)
+
+    assert client.get("/api/redteam/nonexistent/svg").status_code == 404
+    assert client.get("/api/events?limit=0").status_code == 400
+    assert client.put("/api/policy", json={"mode": "invalid"}).status_code == 400
+    assert client.post("/api/redteam/run", json={"provider": "bogus"}).status_code == 400
+    assert client.post("/v1/chat/completions", content="not-json").status_code == 400
+
+    assert client.delete("/api/events").status_code == 200
+    assert client.get("/api/events").json() == []
