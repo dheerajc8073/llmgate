@@ -19,13 +19,19 @@ class CheckSpec:
     def from_raw(cls, raw: str | dict[str, Any]) -> CheckSpec:
         """Parse a check specification from a string name or mapping."""
         if isinstance(raw, str):
-            return cls(type=raw.strip(), params={})
+            check_type = raw.strip()
+            if not check_type:
+                raise ValueError("Check specification type cannot be empty")
+            return cls(type=check_type, params={})
         if not isinstance(raw, dict) or "type" not in raw:
             raise ValueError(f"Invalid check specification: {raw!r}")
+        check_type = str(raw["type"]).strip()
+        if not check_type:
+            raise ValueError("Check specification type cannot be empty")
         params = {k: v for k, v in raw.items() if k != "type"}
         if "params" in params and isinstance(params["params"], dict) and len(params) == 1:
             params = dict(params["params"])
-        return cls(type=str(raw["type"]).strip(), params=params)
+        return cls(type=check_type, params=params)
 
 
 @dataclass
@@ -53,7 +59,23 @@ class Case:
             raise ValueError(f"Case {data.get('id', index)}: context must be string or list")
 
         raw_checks = data.get("checks", [])
+        if raw_checks is None:
+            raw_checks = []
+        if not isinstance(raw_checks, list):
+            raise ValueError(f"Case {data.get('id', index)}: checks must be a list")
         checks = [CheckSpec.from_raw(c) for c in raw_checks]
+
+        raw_tags = data.get("tags", [])
+        if raw_tags is None:
+            raw_tags = []
+        if not isinstance(raw_tags, list):
+            raise ValueError(f"Case {data.get('id', index)}: tags must be a list")
+
+        raw_metadata = data.get("metadata", {})
+        if raw_metadata is None:
+            raw_metadata = {}
+        if not isinstance(raw_metadata, dict):
+            raise ValueError(f"Case {data.get('id', index)}: metadata must be a mapping")
 
         return cls(
             id=str(data.get("id") or f"case-{index + 1}"),
@@ -62,8 +84,8 @@ class Case:
             system_prompt=data.get("system_prompt"),
             expected_output=data.get("expected_output"),
             checks=checks,
-            tags=[str(t) for t in data.get("tags", [])],
-            metadata=dict(data.get("metadata", {})),
+            tags=[str(t) for t in raw_tags],
+            metadata=dict(raw_metadata),
         )
 
 
@@ -161,6 +183,10 @@ class EvalReport:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> EvalReport:
+        required = ("summary", "suite_name", "provider", "model", "created_at", "gate_passed")
+        missing = [k for k in required if k not in data]
+        if missing:
+            raise ValueError(f"EvalReport missing required field(s): {', '.join(missing)}")
         summary_data = data["summary"]
         results = [
             CaseResult(
