@@ -63,3 +63,22 @@ def test_word_latency_cost_and_token_budgets():
     assert run_check(case, resp, CheckSpec("max_latency_ms", {"limit": 200})).passed
     assert not run_check(case, resp, CheckSpec("max_cost_usd", {"limit": 0.001})).passed
     assert run_check(case, resp, CheckSpec("max_tokens", {"limit": 50})).passed
+
+
+def test_contains_any_mode_and_validation_errors():
+    import pytest
+
+    case = Case(id="st5", prompt="p")
+    resp = ProviderResponse(output="Refund within 30 days.")
+    assert run_check(
+        case, resp, CheckSpec("contains", {"values": ["30 days", "warranty"], "mode": "any"})
+    ).passed
+
+    with pytest.raises(ValueError, match="mode must be 'all' or 'any'"):
+        run_check(case, resp, CheckSpec("contains", {"value": "30", "mode": "bad"}))
+
+    with pytest.raises(ValueError, match="non-empty 'values'"):
+        run_check(case, resp, CheckSpec("contains", {}))
+
+    with pytest.raises(ValueError, match="Invalid regex pattern"):
+        run_check(case, resp, CheckSpec("regex", {"pattern": "["}))

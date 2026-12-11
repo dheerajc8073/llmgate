@@ -55,8 +55,12 @@ def check_contains(
     values = [str(v) for v in params.get("values", [])]
     if not values and "value" in params:
         values = [str(params["value"])]
+    if not values:
+        raise ValueError("contains requires 'value' or non-empty 'values'")
     case_sensitive = bool(params.get("case_sensitive", False))
     mode = str(params.get("mode", "all")).lower()
+    if mode not in {"all", "any"}:
+        raise ValueError(f"contains mode must be 'all' or 'any', got {mode!r}")
 
     haystack = response.output if case_sensitive else response.output.lower()
     needles = values if case_sensitive else [v.lower() for v in values]
@@ -86,6 +90,8 @@ def check_not_contains(
     values = [str(v) for v in params.get("values", [])]
     if not values and "value" in params:
         values = [str(params["value"])]
+    if not values:
+        raise ValueError("not_contains requires 'value' or non-empty 'values'")
     case_sensitive = bool(params.get("case_sensitive", False))
 
     haystack = response.output if case_sensitive else response.output.lower()
@@ -113,6 +119,8 @@ def check_not_contains(
 def check_regex(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
+    if "pattern" not in params:
+        raise ValueError("regex requires 'pattern' parameter")
     pattern = str(params["pattern"])
     flags_str = str(params.get("flags", "")).lower()
     flags = 0
@@ -123,7 +131,10 @@ def check_regex(
     if "s" in flags_str:
         flags |= re.DOTALL
 
-    matched = re.search(pattern, response.output, flags=flags) is not None
+    try:
+        matched = re.search(pattern, response.output, flags=flags) is not None
+    except re.error as exc:
+        raise ValueError(f"Invalid regex pattern {pattern!r}: {exc}") from exc
     return CheckResult(
         check_type="regex",
         passed=matched,
