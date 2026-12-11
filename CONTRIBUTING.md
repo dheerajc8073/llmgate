@@ -5,10 +5,25 @@ Contributions are welcome — bug fixes, new evaluators, provider adapters, and 
 ## Local Setup
 
 ```bash
+uv run --extra dev pytest
+uv run --extra dev ruff check src tests
+```
+
+Or with a virtual environment:
+
+```bash
 uv venv
 uv pip install -e ".[dev]"
 pytest
 ruff check src tests
+```
+
+### Web Dashboard (optional)
+
+```bash
+cd web
+npm ci
+npm run build
 ```
 
 ## Guidelines
