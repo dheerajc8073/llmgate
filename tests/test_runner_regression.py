@@ -114,3 +114,30 @@ def test_regression_comparison_cost_latency_and_newly_passed():
 
     with pytest.raises(ValueError, match="non-negative"):
         compare_reports(base_report, curr_report, max_pass_rate_drop=-0.1)
+
+
+def test_runner_workers_validation_parallel_order_and_gate_budgets():
+    import pytest
+
+    from llmgate.models import ProviderResponse
+
+    suite = EvalSuite(
+        name="parallel",
+        gate=GateThresholds(max_total_cost_usd=0.005, max_avg_latency_ms=10.0),
+        cases=[
+            Case(id="c1", prompt="p1", checks=[CheckSpec("contains", {"value": "p1"})]),
+            Case(id="c2", prompt="p2", checks=[CheckSpec("contains", {"value": "p2"})]),
+            Case(id="c3", prompt="p3", checks=[CheckSpec("contains", {"value": "p3"})]),
+        ],
+    )
+    provider = CallableProvider(
+        lambda c: ProviderResponse(output=c.prompt, latency_ms=20.0, cost_usd=0.01)
+    )
+    with pytest.raises(ValueError, match="workers must be >= 1"):
+        suite.run(provider, workers=0)
+
+    report = suite.run(provider, workers=2)
+    assert [r.case_id for r in report.results] == ["c1", "c2", "c3"]
+    assert not report.gate_passed
+    assert any("total_cost_usd" in f for f in report.gate_failures)
+    assert any("avg_latency_ms" in f for f in report.gate_failures)

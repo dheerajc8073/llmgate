@@ -80,6 +80,9 @@ def run_suite(
     workers: int = 1,
 ) -> EvalReport:
     """Execute all (optionally tag-filtered) cases in a suite and compute the report."""
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}")
+
     active_provider = provider or build_provider(
         suite.provider,
         model=suite.model,
