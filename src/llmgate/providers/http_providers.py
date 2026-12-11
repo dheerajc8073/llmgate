@@ -37,10 +37,16 @@ def _post_json(
     t0 = time.perf_counter()
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
+            raw_text = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"HTTP {exc.code} from {url}: {err_body}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Network error calling {url}: {exc.reason}") from exc
+    try:
+        raw = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Invalid JSON response from {url}: {exc.msg}") from exc
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return raw, elapsed_ms
 
