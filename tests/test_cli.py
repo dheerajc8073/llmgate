@@ -102,3 +102,12 @@ def test_cli_redteam_and_demo(tmp_path):
     assert dm.exit_code == 0
     assert demo_svg.exists()
     assert demo_db.exists()
+
+
+def test_cli_version_and_missing_suite(tmp_path):
+    ver = runner.invoke(app, ["--version"])
+    assert ver.exit_code == 0
+    assert "llmgate" in ver.stdout
+
+    missing = runner.invoke(app, ["run", str(tmp_path / "does-not-exist.yaml")])
+    assert missing.exit_code != 0
