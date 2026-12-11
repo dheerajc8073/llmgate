@@ -85,6 +85,10 @@ def to_junit_xml(report: EvalReport) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _md_cell(text: str) -> str:
+    return text.replace("\r\n", " ").replace("\n", " ").replace("|", "\\|")
+
+
 def to_markdown_summary(report: EvalReport) -> str:
     """Render a compact Markdown report suitable for GitHub Actions step summaries."""
     s = report.summary
@@ -107,7 +111,10 @@ def to_markdown_summary(report: EvalReport) -> str:
         passed_checks = sum(1 for c in res.checks if c.passed)
         failed_notes = "; ".join(f"{c.check_type}: {c.reason}" for c in res.checks if not c.passed)
         note = failed_notes or "OK"
-        lines.append(f"| `{res.case_id}` | {status} | {passed_checks}/{len(res.checks)} | {note} |")
+        lines.append(
+            f"| `{_md_cell(res.case_id)}` | {status} | "
+            f"{passed_checks}/{len(res.checks)} | {_md_cell(note)} |"
+        )
 
     if report.gate_failures:
         lines.append("")
