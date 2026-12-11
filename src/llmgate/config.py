@@ -32,12 +32,17 @@ def _load_cases_file(path: Path) -> list[dict[str, Any]]:
     raw = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".jsonl":
         items: list[dict[str, Any]] = []
-        for line in raw.splitlines():
+        for lineno, line in enumerate(raw.splitlines(), start=1):
             line = line.strip()
             if line:
-                items.append(json.loads(line))
+                parsed = json.loads(line)
+                if not isinstance(parsed, dict):
+                    raise ValueError(f"Case on line {lineno} of {path} must be a JSON object")
+                items.append(parsed)
         return items
     data = yaml.safe_load(raw)
+    if data is None:
+        return []
     if isinstance(data, list):
         return data
     if isinstance(data, dict) and isinstance(data.get("cases"), list):
@@ -83,10 +88,19 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
     else:
         raise ValueError("provider must be a string or mapping")
 
-    default_checks = [CheckSpec.from_raw(c) for c in data.get("default_checks", [])]
-    gate_raw = data.get("gate", {}) or {}
+    raw_default_checks = data.get("default_checks") or []
+    if not isinstance(raw_default_checks, list):
+        raise ValueError("default_checks must be a list")
+    default_checks = [CheckSpec.from_raw(c) for c in raw_default_checks]
+
+    gate_raw = data.get("gate") or {}
+    if not isinstance(gate_raw, dict):
+        raise ValueError("gate must be a mapping")
+    min_pass_rate = float(gate_raw.get("min_pass_rate", 1.0))
+    if not (0.0 <= min_pass_rate <= 1.0):
+        raise ValueError(f"gate.min_pass_rate must be between 0.0 and 1.0, got {min_pass_rate}")
     gate = GateThresholds(
-        min_pass_rate=float(gate_raw.get("min_pass_rate", 1.0)),
+        min_pass_rate=min_pass_rate,
         max_total_cost_usd=(
             float(gate_raw["max_total_cost_usd"])
             if gate_raw.get("max_total_cost_usd") is not None
@@ -108,8 +122,11 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
     if data.get("cases_file"):
         cases_path = Path(_resolve_relative(base_dir, str(data["cases_file"])) or "")
         raw_cases.extend(_load_cases_file(cases_path))
-    if isinstance(data.get("cases"), list):
-        raw_cases.extend(data["cases"])
+    inline_cases = data.get("cases")
+    if inline_cases is not None:
+        if not isinstance(inline_cases, list):
+            raise ValueError("cases must be a list")
+        raw_cases.extend(inline_cases)
 
     suite_system_prompt = data.get("system_prompt")
     cases: list[Case] = []
