@@ -229,6 +229,8 @@ def check_groundedness(
 ) -> CheckResult:
     """Verify output claims and numeric facts are supported by case.context."""
     min_score = float(params.get("min_score", 0.6))
+    if not (0.0 <= min_score <= 1.0):
+        raise ValueError(f"groundedness min_score must be between 0.0 and 1.0, got {min_score}")
     check_numbers = bool(params.get("check_numbers", True))
     require_context = bool(params.get("require_context", True))
 
