@@ -80,3 +80,37 @@ def test_regression_comparison_catches_case_and_cost_regressions():
     assert not reg.passed
     assert reg.newly_failed_cases == ["c1"]
     assert reg.pass_rate_delta == -1.0
+
+
+def test_regression_comparison_cost_latency_and_newly_passed():
+    import pytest
+
+    from llmgate.models import ProviderResponse
+
+    suite = EvalSuite(
+        name="reg-metrics",
+        cases=[Case(id="c1", prompt="p", checks=[CheckSpec("contains", {"value": "ok"})])],
+    )
+    base_report = suite.run(
+        CallableProvider(
+            lambda c: ProviderResponse(output="bad", latency_ms=10.0, cost_usd=0.01)
+        )
+    )
+    curr_report = suite.run(
+        CallableProvider(
+            lambda c: ProviderResponse(output="ok", latency_ms=30.0, cost_usd=0.02)
+        )
+    )
+    reg = compare_reports(
+        base_report,
+        curr_report,
+        max_cost_increase_pct=25.0,
+        max_latency_increase_pct=50.0,
+    )
+    assert not reg.passed
+    assert reg.newly_passed_cases == ["c1"]
+    assert any("Total cost increased" in r for r in reg.reasons)
+    assert any("p95 latency increased" in r for r in reg.reasons)
+
+    with pytest.raises(ValueError, match="non-negative"):
+        compare_reports(base_report, curr_report, max_pass_rate_drop=-0.1)
