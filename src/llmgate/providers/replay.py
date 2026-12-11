@@ -13,17 +13,26 @@ def _load_responses_file(path: Path) -> dict[str, dict[str, Any]]:
     raw = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".jsonl":
         mapping: dict[str, dict[str, Any]] = {}
-        for line in raw.splitlines():
+        for lineno, line in enumerate(raw.splitlines(), start=1):
             line = line.strip()
             if not line:
                 continue
             item = json.loads(line)
+            if not isinstance(item, dict) or "id" not in item:
+                raise ValueError(
+                    f"Replay JSONL line {lineno} in {path} must be an object with 'id'"
+                )
             cid = str(item["id"])
             mapping[cid] = item
         return mapping
     data = json.loads(raw)
     if isinstance(data, list):
-        return {str(item["id"]): item for item in data}
+        mapping = {}
+        for idx, item in enumerate(data):
+            if not isinstance(item, dict) or "id" not in item:
+                raise ValueError(f"Replay JSON item {idx} in {path} must be an object with 'id'")
+            mapping[str(item["id"])] = item
+        return mapping
     if isinstance(data, dict):
         return {
             str(k): (v if isinstance(v, dict) else {"output": str(v)})

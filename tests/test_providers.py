@@ -79,3 +79,20 @@ def test_http_providers_mocked(monkeypatch):
     anthropic_resp = build_provider("anthropic", model="claude-sonnet-4").generate(case)
     assert anthropic_resp.output == "anthropic-ok"
     assert build_provider("gemini", model="gemini-2.5-flash").generate(case).output == "gemini-ok"
+
+
+def test_replay_provider_json_list_and_errors(tmp_path):
+    import pytest
+
+    json_list = tmp_path / "list.json"
+    json_list.write_text(json.dumps([{"id": "x1", "output": "list-ok"}]), encoding="utf-8")
+    p = ReplayProvider(responses_file=json_list)
+    assert p.generate(Case(id="x1", prompt="hi")).output == "list-ok"
+
+    with pytest.raises(KeyError, match="No replay response found"):
+        p.generate(Case(id="missing", prompt="hi"))
+
+    bad_jsonl = tmp_path / "bad.jsonl"
+    bad_jsonl.write_text('{"output": "missing-id"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="must be an object with 'id'"):
+        ReplayProvider(responses_file=bad_jsonl)
