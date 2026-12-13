@@ -490,17 +490,35 @@ def check_text(
         list[str] | None,
         typer.Option("--check", help="Check name to execute (repeatable)."),
     ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit check results as JSON."),
+    ] = False,
 ) -> None:
     """Run guardrails or groundedness directly on a single output string."""
     selected_checks = check or ["no_pii", "no_secrets", "injection_safe"]
     case = Case(id="adhoc", prompt=prompt, context=list(context or []))
     response = ProviderResponse(output=output, model="adhoc")
     all_passed = True
+    results_payload: list[dict] = []
     for name in selected_checks:
         res = run_check(case, response, CheckSpec(type=name))
-        badge = "[green]PASS[/green]" if res.passed else "[red]FAIL[/red]"
-        console.print(f"{badge} {res.check_type} (score={res.score}): {res.reason}")
+        if json_output:
+            results_payload.append(
+                {
+                    "check_type": res.check_type,
+                    "passed": res.passed,
+                    "score": res.score,
+                    "reason": res.reason,
+                    "details": res.details,
+                }
+            )
+        else:
+            badge = "[green]PASS[/green]" if res.passed else "[red]FAIL[/red]"
+            console.print(f"{badge} {res.check_type} (score={res.score}): {res.reason}")
         if not res.passed:
             all_passed = False
+    if json_output:
+        typer.echo(json.dumps({"passed": all_passed, "results": results_payload}, indent=2))
     if not all_passed:
         raise typer.Exit(code=1)
