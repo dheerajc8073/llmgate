@@ -98,6 +98,22 @@ def test_replay_provider_json_list_and_errors(tmp_path):
         ReplayProvider(responses_file=bad_jsonl)
 
 
+def test_openai_provider_validates_timeout_and_empty_choices(monkeypatch):
+    import pytest
+
+    with pytest.raises(ValueError, match="timeout_s must be positive"):
+        build_provider("openai", model="gpt-4o-mini", timeout_s=0)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=60: _FakeHTTPResp({"choices": []}),
+    )
+    with pytest.raises(RuntimeError, match="missing non-empty 'choices'"):
+        build_provider("openai", model="gpt-4o-mini").generate(Case(id="c1", prompt="hi"))
+
+
 def test_http_providers_error_paths_and_factory(monkeypatch):
     import urllib.error
 

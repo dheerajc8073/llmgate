@@ -63,6 +63,8 @@ class OpenAICompatibleProvider:
         timeout_s: float = 60.0,
         name: str = "openai",
     ) -> None:
+        if timeout_s <= 0:
+            raise ValueError(f"timeout_s must be positive, got {timeout_s}")
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
@@ -84,7 +86,13 @@ class OpenAICompatibleProvider:
         raw, elapsed_ms = _post_json(
             f"{self.base_url}/chat/completions", payload, headers, self.timeout_s
         )
-        content = raw["choices"][0]["message"]["content"] or ""
+        choices = raw.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise RuntimeError(f"OpenAI-compatible response missing non-empty 'choices': {raw!r}")
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        if not isinstance(message, dict):
+            raise RuntimeError(f"OpenAI-compatible response choice missing 'message': {raw!r}")
+        content = message.get("content") or ""
         usage = raw.get("usage", {})
         in_tok = int(usage.get("prompt_tokens", 0))
         out_tok = int(usage.get("completion_tokens", 0))
