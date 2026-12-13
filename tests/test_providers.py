@@ -113,6 +113,21 @@ def test_openai_provider_validates_timeout_and_empty_choices(monkeypatch):
     with pytest.raises(RuntimeError, match="missing non-empty 'choices'"):
         build_provider("openai", model="gpt-4o-mini").generate(Case(id="c1", prompt="hi"))
 
+    with pytest.raises(ValueError, match="timeout_s must be positive"):
+        build_provider("anthropic", model="claude-sonnet-4", timeout_s=-1)
+    with pytest.raises(ValueError, match="timeout_s must be positive"):
+        build_provider("gemini", model="gemini-2.5-flash", timeout_s=0)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=60: _FakeHTTPResp({"candidates": [{"content": None}]}),
+    )
+    assert build_provider("gemini", model="gemini-2.5-flash").generate(
+        Case(id="c1", prompt="hi")
+    ).output == ""
+
 
 def test_http_providers_error_paths_and_factory(monkeypatch):
     import urllib.error

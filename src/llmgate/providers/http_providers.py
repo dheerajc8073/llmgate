@@ -13,6 +13,12 @@ from llmgate.models import Case, ProviderResponse
 from llmgate.providers.base import estimate_cost_usd, format_user_message
 
 
+def _validate_timeout(timeout_s: float) -> float:
+    if timeout_s <= 0:
+        raise ValueError(f"timeout_s must be positive, got {timeout_s}")
+    return timeout_s
+
+
 def _require_env(env_name: str | None) -> str | None:
     if not env_name:
         return None
@@ -63,12 +69,10 @@ class OpenAICompatibleProvider:
         timeout_s: float = 60.0,
         name: str = "openai",
     ) -> None:
-        if timeout_s <= 0:
-            raise ValueError(f"timeout_s must be positive, got {timeout_s}")
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
-        self.timeout_s = timeout_s
+        self.timeout_s = _validate_timeout(timeout_s)
         self.name = name
 
     def generate(self, case: Case) -> ProviderResponse:
@@ -123,7 +127,7 @@ class AnthropicProvider:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
-        self.timeout_s = timeout_s
+        self.timeout_s = _validate_timeout(timeout_s)
 
     def generate(self, case: Case) -> ProviderResponse:
         api_key = _require_env(self.api_key_env)
@@ -178,7 +182,7 @@ class GeminiProvider:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
-        self.timeout_s = timeout_s
+        self.timeout_s = _validate_timeout(timeout_s)
 
     def generate(self, case: Case) -> ProviderResponse:
         api_key = _require_env(self.api_key_env)
@@ -192,9 +196,10 @@ class GeminiProvider:
 
         url = f"{self.base_url}/v1beta/models/{self.model}:generateContent"
         raw, elapsed_ms = _post_json(url, payload, headers, self.timeout_s)
-        candidates = raw.get("candidates", [])
-        parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-        text = "".join(p.get("text", "") for p in parts)
+        candidates = raw.get("candidates") or []
+        first_content = (candidates[0].get("content") or {}) if candidates else {}
+        parts = first_content.get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
         usage = raw.get("usageMetadata", {})
         in_tok = int(usage.get("promptTokenCount", 0))
         out_tok = int(usage.get("candidatesTokenCount", 0))
