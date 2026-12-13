@@ -76,3 +76,19 @@ def test_redteam_explicit_empty_probes_and_custom_category():
     assert custom_report.defended_count == 1
     assert len(custom_report.categories) == 1
     assert custom_report.categories[0].label == "Custom Surface"
+
+
+def test_scorecard_svg_escapes_quotes_in_aria_label_and_clamps_counts() -> None:
+    svg = render_redteam_svg(
+        {
+            "grade": 'A" onclick="alert(1)',
+            "score_pct": 95.0,
+            "model": "test-model",
+            "defended_count": -3,
+            "total_probes": -1,
+            "categories": [],
+        }
+    )
+    root = ET.fromstring(svg)
+    assert root.tag.endswith("svg")
+    assert "0/0 adversarial probes defended" in svg

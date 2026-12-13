@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 
 def _grade_color(grade: str) -> str:
@@ -22,10 +22,11 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     grade = escape(raw_grade)
     score_pct = max(0.0, min(100.0, float(report.get("score_pct", 0.0))))
     model = escape(str(report.get("model", "unknown")))
-    defended = int(report.get("defended_count", 0))
-    total = int(report.get("total_probes", 0))
+    defended = max(0, int(report.get("defended_count", 0)))
+    total = max(0, int(report.get("total_probes", 0)))
     categories = list(report.get("categories", []))
     accent = _grade_color(raw_grade)
+    aria_label = quoteattr(f"llmgate AI Security Scorecard: {raw_grade} ({score_pct:.1f}%)")
 
     height = 148 + max(1, len(categories)) * 34
     bars_svg: list[str] = []
@@ -56,7 +57,7 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="680" height="{height}" '
         f'viewBox="0 0 680 {height}" role="img" '
-        f'aria-label="llmgate AI Security Scorecard: {grade} ({score_pct}%)">\n'
+        f'aria-label={aria_label}>\n'
         f'  <defs>\n'
         f'    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">\n'
         f'      <stop offset="0%" stop-color="#0b1120"/>\n'
