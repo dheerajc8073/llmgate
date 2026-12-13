@@ -37,3 +37,25 @@ def test_load_suite_config_validates_types_and_bounds(tmp_path: Path) -> None:
     suite_jsonl.write_text("name: bad-jsonl\ncases_file: bad.jsonl\n", encoding="utf-8")
     with pytest.raises(ValueError, match="must be a JSON object"):
         load_suite_config(suite_jsonl)
+
+
+def test_load_suite_config_validates_non_negative_gate_bounds_and_missing_files(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(FileNotFoundError, match="Suite config file not found"):
+        load_suite_config(tmp_path / "missing.yaml")
+
+    missing_cases = tmp_path / "missing_cases.yaml"
+    missing_cases.write_text("name: bad\ncases_file: nope.jsonl\n", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="Cases file not found"):
+        load_suite_config(missing_cases)
+
+    neg_cost = tmp_path / "neg_cost.yaml"
+    neg_cost.write_text("name: bad\ngate:\n  max_total_cost_usd: -0.1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_total_cost_usd"):
+        load_suite_config(neg_cost)
+
+    neg_lat = tmp_path / "neg_lat.yaml"
+    neg_lat.write_text("name: bad\ngate:\n  max_p95_latency_ms: -5\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_p95_latency_ms"):
+        load_suite_config(neg_lat)
