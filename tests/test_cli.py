@@ -65,6 +65,24 @@ def test_cli_check_text_passes_and_fails():
     )
     assert bad.exit_code == 1
 
+    import json
+
+    as_json = runner.invoke(
+        app,
+        [
+            "check-text",
+            "--output",
+            "All clear here.",
+            "--check",
+            "no_pii",
+            "--json",
+        ],
+    )
+    assert as_json.exit_code == 0
+    payload = json.loads(as_json.stdout)
+    assert payload["passed"] is True
+    assert payload["results"][0]["check_type"] == "no_pii"
+
 
 def test_cli_checks_list():
     res = runner.invoke(app, ["checks"])
