@@ -59,3 +59,13 @@ def test_load_suite_config_validates_non_negative_gate_bounds_and_missing_files(
     neg_lat.write_text("name: bad\ngate:\n  max_p95_latency_ms: -5\n", encoding="utf-8")
     with pytest.raises(ValueError, match="max_p95_latency_ms"):
         load_suite_config(neg_lat)
+
+
+def test_load_suite_config_rejects_duplicate_case_ids(tmp_path: Path) -> None:
+    dup_cfg = tmp_path / "dup.yaml"
+    dup_cfg.write_text(
+        "name: dup-suite\ncases:\n  - id: c1\n    prompt: hi\n  - id: c1\n    prompt: hello\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Duplicate case id"):
+        load_suite_config(dup_cfg)
