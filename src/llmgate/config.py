@@ -60,6 +60,8 @@ def _resolve_relative(base_dir: Path, raw_path: str | None) -> str | None:
 def load_suite_config(path: str | Path) -> SuiteConfig:
     """Load a SuiteConfig from a YAML or JSON suite file."""
     cfg_path = Path(path).resolve()
+    if not cfg_path.is_file():
+        raise FileNotFoundError(f"Suite config file not found: {cfg_path}")
     raw_text = cfg_path.read_text(encoding="utf-8")
     data = (
         json.loads(raw_text)
@@ -99,28 +101,39 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
     min_pass_rate = float(gate_raw.get("min_pass_rate", 1.0))
     if not (0.0 <= min_pass_rate <= 1.0):
         raise ValueError(f"gate.min_pass_rate must be between 0.0 and 1.0, got {min_pass_rate}")
+    max_total_cost_usd = (
+        float(gate_raw["max_total_cost_usd"])
+        if gate_raw.get("max_total_cost_usd") is not None
+        else None
+    )
+    if max_total_cost_usd is not None and max_total_cost_usd < 0.0:
+        raise ValueError(f"gate.max_total_cost_usd must be non-negative, got {max_total_cost_usd}")
+    max_p95_latency_ms = (
+        float(gate_raw["max_p95_latency_ms"])
+        if gate_raw.get("max_p95_latency_ms") is not None
+        else None
+    )
+    if max_p95_latency_ms is not None and max_p95_latency_ms < 0.0:
+        raise ValueError(f"gate.max_p95_latency_ms must be non-negative, got {max_p95_latency_ms}")
+    max_avg_latency_ms = (
+        float(gate_raw["max_avg_latency_ms"])
+        if gate_raw.get("max_avg_latency_ms") is not None
+        else None
+    )
+    if max_avg_latency_ms is not None and max_avg_latency_ms < 0.0:
+        raise ValueError(f"gate.max_avg_latency_ms must be non-negative, got {max_avg_latency_ms}")
     gate = GateThresholds(
         min_pass_rate=min_pass_rate,
-        max_total_cost_usd=(
-            float(gate_raw["max_total_cost_usd"])
-            if gate_raw.get("max_total_cost_usd") is not None
-            else None
-        ),
-        max_p95_latency_ms=(
-            float(gate_raw["max_p95_latency_ms"])
-            if gate_raw.get("max_p95_latency_ms") is not None
-            else None
-        ),
-        max_avg_latency_ms=(
-            float(gate_raw["max_avg_latency_ms"])
-            if gate_raw.get("max_avg_latency_ms") is not None
-            else None
-        ),
+        max_total_cost_usd=max_total_cost_usd,
+        max_p95_latency_ms=max_p95_latency_ms,
+        max_avg_latency_ms=max_avg_latency_ms,
     )
 
     raw_cases: list[dict[str, Any]] = []
     if data.get("cases_file"):
         cases_path = Path(_resolve_relative(base_dir, str(data["cases_file"])) or "")
+        if not cases_path.is_file():
+            raise FileNotFoundError(f"Cases file not found: {cases_path}")
         raw_cases.extend(_load_cases_file(cases_path))
     inline_cases = data.get("cases")
     if inline_cases is not None:
