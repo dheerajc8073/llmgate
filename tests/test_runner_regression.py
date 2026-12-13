@@ -112,8 +112,10 @@ def test_regression_comparison_cost_latency_and_newly_passed():
     assert any("Total cost increased" in r for r in reg.reasons)
     assert any("p95 latency increased" in r for r in reg.reasons)
 
-    with pytest.raises(ValueError, match="non-negative"):
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
         compare_reports(base_report, curr_report, max_pass_rate_drop=-0.1)
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        compare_reports(base_report, curr_report, max_pass_rate_drop=1.5)
 
 
 def test_runner_workers_validation_parallel_order_and_gate_budgets():
