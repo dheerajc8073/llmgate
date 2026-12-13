@@ -175,9 +175,18 @@ def init(
 
 
 @app.command()
-def checks() -> None:
+def checks(
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit registered evaluator names as JSON."),
+    ] = False,
+) -> None:
     """List all built-in evaluation and guardrail checks."""
-    for name in list_evaluators():
+    names = list_evaluators()
+    if json_output:
+        typer.echo(json.dumps({"checks": names}, indent=2))
+        return
+    for name in names:
         console.print(f"- [cyan]{name}[/cyan]")
 
 
