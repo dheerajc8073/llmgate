@@ -157,6 +157,16 @@ class GateThresholds:
     max_p95_latency_ms: float | None = None
     max_avg_latency_ms: float | None = None
 
+    def __post_init__(self) -> None:
+        if not (0.0 <= self.min_pass_rate <= 1.0):
+            raise ValueError(
+                f"min_pass_rate must be between 0.0 and 1.0, got {self.min_pass_rate}"
+            )
+        for field_name in ("max_total_cost_usd", "max_p95_latency_ms", "max_avg_latency_ms"):
+            val = getattr(self, field_name)
+            if val is not None and val < 0.0:
+                raise ValueError(f"{field_name} must be non-negative, got {val}")
+
 
 @dataclass
 class EvalReport:
