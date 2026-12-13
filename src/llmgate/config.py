@@ -143,8 +143,12 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
 
     suite_system_prompt = data.get("system_prompt")
     cases: list[Case] = []
+    seen_ids: set[str] = set()
     for idx, item in enumerate(raw_cases):
         case = Case.from_dict(item, index=idx)
+        if case.id in seen_ids:
+            raise ValueError(f"Duplicate case id in suite configuration: {case.id}")
+        seen_ids.add(case.id)
         if case.system_prompt is None and suite_system_prompt is not None:
             case.system_prompt = str(suite_system_prompt)
         if default_checks:
