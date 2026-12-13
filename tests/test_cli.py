@@ -85,10 +85,17 @@ def test_cli_check_text_passes_and_fails():
 
 
 def test_cli_checks_list():
+    import json
+
     res = runner.invoke(app, ["checks"])
     assert res.exit_code == 0
     assert "groundedness" in res.stdout
     assert "injection_safe" in res.stdout
+
+    res_json = runner.invoke(app, ["checks", "--json"])
+    assert res_json.exit_code == 0
+    payload = json.loads(res_json.stdout)
+    assert "groundedness" in payload["checks"]
 
 
 def test_cli_redteam_and_demo(tmp_path):
