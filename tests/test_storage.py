@@ -37,3 +37,18 @@ def test_gate_store_proxy_events_and_overview(tmp_path: Path) -> None:
     store.clear_proxy_events()
     assert store.list_proxy_events() == []
     assert store.get_redteam_run("nonexistent") is None
+
+
+def test_store_tiebreaks_identical_timestamps_lifo(tmp_path: Path) -> None:
+    store = GateStore(tmp_path / "order.db")
+    ts = "2026-12-14T12:00:00+00:00"
+    first = store.add_proxy_event({"id": "ev-1", "created_at": ts, "prompt_preview": "first"})
+    second = store.add_proxy_event({"id": "ev-2", "created_at": ts, "prompt_preview": "second"})
+
+    events = store.list_proxy_events(limit=10)
+    assert [e["id"] for e in events] == [second["id"], first["id"]]
+
+    with pytest.raises(ValueError, match="limit must be >= 1"):
+        store.list_eval_runs(limit=0)
+    with pytest.raises(ValueError, match="limit must be >= 1"):
+        store.list_redteam_runs(limit=0)
