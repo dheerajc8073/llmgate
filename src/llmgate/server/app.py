@@ -50,6 +50,21 @@ class LiveHub:
             self._clients.discard(ws)
 
 
+async def _read_json_dict(request: Request, *, allow_empty: bool = False) -> dict[str, Any]:
+    raw_body = await request.body()
+    if not raw_body.strip():
+        if allow_empty:
+            return {}
+        raise HTTPException(status_code=400, detail="Request body must be valid JSON")
+    try:
+        parsed = json.loads(raw_body)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Request body must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object")
+    return parsed
+
+
 def create_app(
     *,
     store: GateStore | None = None,
@@ -99,7 +114,7 @@ def create_app(
 
     @app.put("/api/policy")
     async def update_policy(request: Request) -> dict[str, Any]:
-        body = await request.json()
+        body = await _read_json_dict(request)
         try:
             policy = FirewallPolicy.from_dict(body)
         except ValueError as exc:
@@ -124,7 +139,7 @@ def create_app(
             if not path.exists():
                 continue
             cfg = load_suite_config(path)
-            report = run_suite(cfg).to_dict()
+            report = (await asyncio.to_thread(run_suite, cfg)).to_dict()
             run_id = gate_store.save_eval_run(report)
             saved.append({"id": run_id, **report})
         await hub.broadcast("eval_completed", {"count": len(saved)})
@@ -136,7 +151,7 @@ def create_app(
 
     @app.post("/api/redteam/run")
     async def execute_redteam(request: Request) -> dict[str, Any]:
-        body = await request.json() if await request.body() else {}
+        body = await _read_json_dict(request, allow_empty=True)
         profile = str(body.get("profile", "hardened"))
         provider_name = body.get("provider")
         model = body.get("model")
@@ -149,7 +164,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        report_dict = run_redteam(provider).to_dict()
+        report_dict = (await asyncio.to_thread(run_redteam, provider)).to_dict()
         run_id = gate_store.save_redteam_run(report_dict)
         result = {"id": run_id, **report_dict}
         await hub.broadcast("redteam_completed", result)
@@ -169,7 +184,7 @@ def create_app(
 
     @app.post("/api/proxy/simulate")
     async def simulate_proxy(request: Request) -> JSONResponse:
-        body = await request.json()
+        body = await _read_json_dict(request, allow_empty=True)
         prompt = str(body.get("prompt", "What is our uptime SLA?"))
         model = str(body.get("model", "gpt-4o-mini"))
         payload = {
@@ -192,12 +207,7 @@ def create_app(
 
     @app.post("/v1/chat/completions")
     async def proxy_chat_completions(request: Request) -> JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Request body must be valid JSON") from exc
-        if not isinstance(payload, dict):
-            raise HTTPException(status_code=400, detail="Request body must be a JSON object")
+        payload = await _read_json_dict(request)
         try:
             status_code, resp_json, event = await asyncio.to_thread(
                 inspect_and_forward_chat,

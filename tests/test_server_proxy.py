@@ -120,6 +120,14 @@ def test_server_validation_errors_and_clear_events(tmp_path):
     assert client.put("/api/policy", json={"mode": "invalid"}).status_code == 400
     assert client.post("/api/redteam/run", json={"provider": "bogus"}).status_code == 400
     assert client.post("/v1/chat/completions", content="not-json").status_code == 400
+    assert client.post("/v1/chat/completions", json=["not", "an", "object"]).status_code == 400
+    assert client.put("/api/policy", content="{bad-json").status_code == 400
+    assert client.put("/api/policy", json=["bad"]).status_code == 400
+    assert client.post("/api/redteam/run", content="{bad-json").status_code == 400
+    assert client.post("/api/redteam/run", json=[1, 2]).status_code == 400
+    assert client.post("/api/proxy/simulate", content="{bad-json").status_code == 400
+    assert client.post("/api/proxy/simulate", json=["bad"]).status_code == 400
+    assert client.post("/api/redteam/run").status_code == 200
 
     assert client.delete("/api/events").status_code == 200
     assert client.get("/api/events").json() == []
