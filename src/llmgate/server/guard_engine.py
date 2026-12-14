@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -32,15 +33,18 @@ class LoopTracker:
 
     def __init__(self, window_size: int = 24) -> None:
         self._recent: deque[str] = deque(maxlen=window_size)
+        self._lock = threading.Lock()
 
     def check_and_record(self, prompt_text: str, model: str, limit: int) -> bool:
         digest = hashlib.sha256(f"{model}:{prompt_text.strip()}".encode()).hexdigest()[:16]
-        occurrences = sum(1 for item in self._recent if item == digest) + 1
-        self._recent.append(digest)
+        with self._lock:
+            occurrences = sum(1 for item in self._recent if item == digest) + 1
+            self._recent.append(digest)
         return occurrences >= limit
 
     def reset(self) -> None:
-        self._recent.clear()
+        with self._lock:
+            self._recent.clear()
 
 
 def redact_sensitive_text(text: str, policy: FirewallPolicy) -> tuple[str, list[str]]:
@@ -247,9 +251,13 @@ def inspect_and_forward_chat(
     )
 
     choices = upstream_resp.get("choices", [])
-    raw_output = (
-        str(choices[0].get("message", {}).get("content", "")) if choices else ""
-    )
+    raw_content = choices[0].get("message", {}).get("content") if choices else ""
+    if raw_content is None:
+        raw_output = ""
+    elif isinstance(raw_content, str):
+        raw_output = raw_content
+    else:
+        raw_output = str(raw_content)
 
     if policy.mode in {"enforce", "redact"}:
         final_output, out_flags = redact_sensitive_text(raw_output, policy)
@@ -261,7 +269,7 @@ def inspect_and_forward_chat(
         final_output = raw_output
 
     flags.extend(out_flags)
-    if choices and out_flags and policy.mode in {"enforce", "redact"}:
+    if choices and out_flags and policy.mode in {"enforce", "redact"} and raw_content is not None:
         choices[0]["message"]["content"] = final_output
 
     usage = upstream_resp.get("usage", {})
