@@ -68,10 +68,12 @@ class GateStore:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000")
         return conn
 
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS proxy_events (
@@ -208,7 +210,7 @@ class GateStore:
             raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM proxy_events ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM proxy_events ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
@@ -277,7 +279,7 @@ class GateStore:
             raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM eval_runs ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM eval_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
@@ -331,7 +333,7 @@ class GateStore:
             raise ValueError("limit must be >= 1")
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM redteam_runs ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM redteam_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [json.loads(r["report_json"]) for r in rows]
