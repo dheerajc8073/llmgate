@@ -44,3 +44,42 @@ def test_inspect_redact_mode_and_budget_cap(tmp_path: Path) -> None:
     assert status2 == 429
     assert "budget_exceeded" in err2["error"]["flags"]
     assert event2["action"] == "blocked"
+
+
+def test_null_message_content_and_concurrent_loop_tracker(tmp_path: Path, monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    tracker = LoopTracker(window_size=20)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(
+            pool.map(lambda _: tracker.check_and_record("ping", "m1", 5), range(8))
+        )
+    assert sum(1 for r in results if r) == 4
+
+    store = GateStore(tmp_path / "null_content.db")
+    monkeypatch.setattr(
+        "llmgate.server.guard_engine._forward_openai_upstream",
+        lambda payload, url, key_env: {
+            "id": "chatcmpl-tool",
+            "model": "gpt-4o-mini",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [{"id": "call_1", "type": "function"}],
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+        },
+    )
+    status, body, event = inspect_and_forward_chat(
+        {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Run tool"}]},
+        store=store,
+        upstream_url="https://api.example.com/v1",
+    )
+    assert status == 200
+    assert body["choices"][0]["message"]["content"] is None
+    assert event["response_preview"] == ""
