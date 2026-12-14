@@ -131,7 +131,9 @@ _ABSTENTION_PATTERNS = (
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD_RE = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
-_NUMBER_RE = re.compile(r"(?<!\w)(?:[$€£]?\d+(?:[.,]\d+)?%?)(?!\w)")
+_NUMBER_RE = re.compile(
+    r"(?<!\w)(?:[$€£]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?)(?!\w)"
+)
 
 
 def _tokenize_content(text: str) -> list[str]:

@@ -84,3 +84,22 @@ def test_groundedness_edge_cases_and_min_score_bounds():
     assert run_check(
         no_ctx, resp, CheckSpec("refusal_on_missing_context", {"should_refuse": False})
     ).passed
+
+
+def test_groundedness_handles_multi_comma_formatted_numbers():
+    case = Case(
+        id="g7",
+        prompt="How many requests were handled?",
+        context=["The platform processed 1,250,000 requests with $2,500,000 total volume."],
+    )
+    ok_resp = ProviderResponse(
+        output="The platform processed 1250000 requests with $2,500,000 total volume."
+    )
+    bad_resp = ProviderResponse(
+        output="The platform processed 1,250,999 requests with $2,500,000 total volume."
+    )
+
+    assert run_check(case, ok_resp, CheckSpec("groundedness", {"min_score": 0.6})).passed
+    bad_res = run_check(case, bad_resp, CheckSpec("groundedness", {"min_score": 0.6}))
+    assert not bad_res.passed
+    assert "1250999" in bad_res.details["ungrounded_numbers"]
