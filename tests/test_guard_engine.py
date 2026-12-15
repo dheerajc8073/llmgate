@@ -83,3 +83,34 @@ def test_null_message_content_and_concurrent_loop_tracker(tmp_path: Path, monkey
     assert status == 200
     assert body["choices"][0]["message"]["content"] is None
     assert event["response_preview"] == ""
+
+
+def test_loop_tracker_bounds_and_malformed_upstream_payload(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="window_size must be >= 1"):
+        LoopTracker(window_size=0)
+
+    tracker = LoopTracker(window_size=4)
+    assert tracker.check_and_record("hello", "m1", 0) is False
+
+    store = GateStore(tmp_path / "malformed.db")
+    monkeypatch.setattr(
+        "llmgate.server.guard_engine._forward_openai_upstream",
+        lambda payload, url, key_env: {
+            "id": "chatcmpl-malformed",
+            "model": "gpt-4o-mini",
+            "choices": None,
+            "usage": None,
+        },
+    )
+    status, body, event = inspect_and_forward_chat(
+        {"model": "gpt-4o-mini", "messages": ["not-a-dict", {"role": "user", "content": "hi"}]},
+        store=store,
+        upstream_url="https://api.example.com/v1",
+    )
+    assert status == 200
+    assert event["input_tokens"] == 0
+    assert event["output_tokens"] == 0
+    assert body["choices"] is None
+
