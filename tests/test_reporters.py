@@ -81,3 +81,14 @@ def test_render_console_and_write_text(tmp_path: Path) -> None:
 
     out_file = write_text(tmp_path / "sub" / "report.md", "hello\n")
     assert out_file.read_text(encoding="utf-8") == "hello\n"
+
+
+def test_junit_xml_strips_invalid_xml_control_characters() -> None:
+    report = _sample_report()
+    report.results[1].checks = [CheckResult("regex", False, 0.0, "bad\x00ctrl\x07chars")]
+    xml_str = to_junit_xml(report)
+    root = ET.fromstring(xml_str)
+    failure = root.find(".//failure")
+    assert failure is not None
+    assert failure.text == "[regex] badctrlchars"
+

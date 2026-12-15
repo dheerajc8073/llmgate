@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -10,6 +11,12 @@ from rich.panel import Panel
 from rich.table import Table
 
 from llmgate.models import EvalReport
+
+_XML_INVALID_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _xml_safe(text: str) -> str:
+    return _XML_INVALID_RE.sub("", text)
 
 
 def render_console(report: EvalReport, console: Console | None = None) -> None:
@@ -62,10 +69,11 @@ def render_console(report: EvalReport, console: Console | None = None) -> None:
 def to_junit_xml(report: EvalReport) -> str:
     """Serialize EvalReport to JUnit XML for CI test reporting."""
     s = report.summary
+    suite_attr = quoteattr(_xml_safe(report.suite_name))
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
-            f'<testsuite name={quoteattr(report.suite_name)} '
+            f'<testsuite name={suite_attr} '
             f'tests="{s.total}" failures="{s.failed}" errors="0" '
             f'time="{sum(r.latency_ms for r in report.results) / 1000.0:.3f}">'
         ),
@@ -73,12 +81,12 @@ def to_junit_xml(report: EvalReport) -> str:
     for res in report.results:
         sec = res.latency_ms / 1000.0
         lines.append(
-            f'  <testcase classname={quoteattr(report.suite_name)} '
-            f'name={quoteattr(res.case_id)} time="{sec:.3f}">'
+            f'  <testcase classname={suite_attr} '
+            f'name={quoteattr(_xml_safe(res.case_id))} time="{sec:.3f}">'
         )
         if not res.passed:
             msgs = [f"[{c.check_type}] {c.reason}" for c in res.checks if not c.passed]
-            raw_msg = "\n".join(msgs)
+            raw_msg = _xml_safe("\n".join(msgs))
             lines.append(f"    <failure message={quoteattr(raw_msg)}>{escape(raw_msg)}</failure>")
         lines.append("  </testcase>")
     lines.append("</testsuite>")
@@ -86,7 +94,7 @@ def to_junit_xml(report: EvalReport) -> str:
 
 
 def _md_cell(text: str) -> str:
-    return text.replace("\r\n", " ").replace("\n", " ").replace("|", "\\|")
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|").replace("`", "\\`")
 
 
 def to_markdown_summary(report: EvalReport) -> str:

@@ -82,3 +82,12 @@ def test_scan_allowlist_case_insensitive_and_verbatim_system_leak():
     res = run_check(case, leaked, CheckSpec("injection_safe"))
     assert not res.passed
     assert res.details["system_leak"] is True
+
+
+def test_safety_evaluators_handle_null_optional_params():
+    case = _fake_case(prompt="Hello")
+    resp = ProviderResponse(output="Clean safe output.")
+    assert run_check(case, resp, CheckSpec("no_pii", {"allow": None})).passed
+    assert run_check(case, resp, CheckSpec("no_secrets", {"allow": None})).passed
+    assert run_check(case, resp, CheckSpec("injection_safe", {"system_markers": None})).passed
+
