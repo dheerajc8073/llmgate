@@ -82,3 +82,26 @@ def test_contains_any_mode_and_validation_errors():
 
     with pytest.raises(ValueError, match="Invalid regex pattern"):
         run_check(case, resp, CheckSpec("regex", {"pattern": "["}))
+
+
+def test_structure_limit_and_null_schema_validation():
+    import pytest
+
+    case = Case(id="st6", prompt="p")
+    resp = ProviderResponse(output='{"ok": true}')
+    assert run_check(
+        case, resp, CheckSpec("json_valid", {"required_keys": None, "schema": None})
+    ).passed
+
+    with pytest.raises(ValueError, match="requires a non-negative integer 'limit'"):
+        run_check(case, resp, CheckSpec("max_words", {}))
+
+    with pytest.raises(ValueError, match="must be >= 0"):
+        run_check(case, resp, CheckSpec("max_tokens", {"limit": -5}))
+
+    with pytest.raises(ValueError, match="must be finite and >= 0"):
+        run_check(case, resp, CheckSpec("max_latency_ms", {"limit": float("nan")}))
+
+    with pytest.raises(ValueError, match="cannot be a boolean"):
+        run_check(case, resp, CheckSpec("min_words", {"limit": True}))
+
