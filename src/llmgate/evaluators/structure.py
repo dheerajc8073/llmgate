@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -168,12 +169,50 @@ def check_exact_match(
     )
 
 
+def _require_limit_int(params: dict[str, Any], check_name: str) -> int:
+    if "limit" not in params or params["limit"] is None:
+        raise ValueError(f"{check_name} requires a non-negative integer 'limit' parameter")
+    raw = params["limit"]
+    if isinstance(raw, bool):
+        raise ValueError(f"{check_name} 'limit' cannot be a boolean")
+    limit = int(raw)
+    if limit < 0:
+        raise ValueError(f"{check_name} 'limit' must be >= 0, got {limit}")
+    return limit
+
+
+def _require_limit_float(params: dict[str, Any], check_name: str) -> float:
+    if "limit" not in params or params["limit"] is None:
+        raise ValueError(f"{check_name} requires a non-negative numeric 'limit' parameter")
+    raw = params["limit"]
+    if isinstance(raw, bool):
+        raise ValueError(f"{check_name} 'limit' cannot be a boolean")
+    limit = float(raw)
+    if not math.isfinite(limit) or limit < 0.0:
+        raise ValueError(f"{check_name} 'limit' must be finite and >= 0, got {limit!r}")
+    return limit
+
+
 @register_evaluator("json_valid")
 def check_json_valid(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    required_keys = [str(k) for k in params.get("required_keys", [])]
-    schema = dict(params.get("schema", {}))
+    raw_required = params.get("required_keys")
+    if raw_required is None:
+        required_keys = []
+    elif isinstance(raw_required, list):
+        required_keys = [str(k) for k in raw_required]
+    else:
+        raise ValueError("json_valid 'required_keys' must be a list")
+
+    raw_schema = params.get("schema")
+    if raw_schema is None:
+        schema = {}
+    elif isinstance(raw_schema, dict):
+        schema = dict(raw_schema)
+    else:
+        raise ValueError("json_valid 'schema' must be a dict")
+
     extract_fenced = bool(params.get("extract_fenced", True))
 
     raw_json = _extract_json_text(response.output, extract_fenced=extract_fenced)
@@ -217,7 +256,7 @@ def check_json_valid(
 def check_max_words(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    limit = int(params["limit"])
+    limit = _require_limit_int(params, "max_words")
     count = len(response.output.split())
     passed = count <= limit
     return CheckResult(
@@ -233,7 +272,7 @@ def check_max_words(
 def check_min_words(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    limit = int(params["limit"])
+    limit = _require_limit_int(params, "min_words")
     count = len(response.output.split())
     passed = count >= limit
     return CheckResult(
@@ -249,7 +288,7 @@ def check_min_words(
 def check_max_latency(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    limit = float(params["limit"])
+    limit = _require_limit_float(params, "max_latency_ms")
     passed = response.latency_ms <= limit
     return CheckResult(
         check_type="max_latency_ms",
@@ -267,7 +306,7 @@ def check_max_latency(
 def check_max_cost(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    limit = float(params["limit"])
+    limit = _require_limit_float(params, "max_cost_usd")
     passed = response.cost_usd <= limit
     return CheckResult(
         check_type="max_cost_usd",
@@ -285,7 +324,7 @@ def check_max_cost(
 def check_max_tokens(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    limit = int(params["limit"])
+    limit = _require_limit_int(params, "max_tokens")
     total = response.total_tokens
     passed = total <= limit
     return CheckResult(
