@@ -32,10 +32,14 @@ class LoopTracker:
     """Sliding-window detector for runaway identical agent prompt/tool-call loops."""
 
     def __init__(self, window_size: int = 24) -> None:
+        if window_size < 1:
+            raise ValueError(f"window_size must be >= 1, got {window_size}")
         self._recent: deque[str] = deque(maxlen=window_size)
         self._lock = threading.Lock()
 
     def check_and_record(self, prompt_text: str, model: str, limit: int) -> bool:
+        if limit <= 0:
+            return False
         digest = hashlib.sha256(f"{model}:{prompt_text.strip()}".encode()).hexdigest()[:16]
         with self._lock:
             occurrences = sum(1 for item in self._recent if item == digest) + 1
@@ -81,6 +85,8 @@ def redact_sensitive_text(text: str, policy: FirewallPolicy) -> tuple[str, list[
 def _extract_messages_text(messages: list[dict[str, Any]]) -> str:
     parts: list[str] = []
     for msg in messages:
+        if not isinstance(msg, dict):
+            continue
         content = msg.get("content", "")
         if isinstance(content, str):
             parts.append(content)
@@ -250,8 +256,12 @@ def inspect_and_forward_chat(
         else _forward_openai_upstream(payload, upstream_url, upstream_api_key_env)
     )
 
-    choices = upstream_resp.get("choices", [])
-    raw_content = choices[0].get("message", {}).get("content") if choices else ""
+    raw_choices = upstream_resp.get("choices")
+    choices = raw_choices if isinstance(raw_choices, list) else []
+    first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+    first_message = first_choice.get("message")
+    message_dict = first_message if isinstance(first_message, dict) else None
+    raw_content = message_dict.get("content") if message_dict is not None else ""
     if raw_content is None:
         raw_output = ""
     elif isinstance(raw_content, str):
@@ -269,12 +279,13 @@ def inspect_and_forward_chat(
         final_output = raw_output
 
     flags.extend(out_flags)
-    if choices and out_flags and policy.mode in {"enforce", "redact"} and raw_content is not None:
-        choices[0]["message"]["content"] = final_output
+    if message_dict is not None and out_flags and policy.mode in {"enforce", "redact"} and raw_content is not None:
+        message_dict["content"] = final_output
 
-    usage = upstream_resp.get("usage", {})
-    in_tok = int(usage.get("prompt_tokens", 0))
-    out_tok = int(usage.get("completion_tokens", 0))
+    raw_usage = upstream_resp.get("usage")
+    usage = raw_usage if isinstance(raw_usage, dict) else {}
+    in_tok = int(usage.get("prompt_tokens") or 0)
+    out_tok = int(usage.get("completion_tokens") or 0)
     cost_usd = estimate_cost_usd(model, in_tok, out_tok)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
