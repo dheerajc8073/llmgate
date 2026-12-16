@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -14,15 +16,23 @@ from llmgate.providers.base import estimate_cost_usd, format_user_message
 
 
 def _validate_timeout(timeout_s: float) -> float:
-    if timeout_s <= 0:
+    if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
         raise ValueError(f"timeout_s must be positive, got {timeout_s}")
     return timeout_s
+
+
+def _validate_base_url(base_url: str) -> str:
+    cleaned = base_url.strip().rstrip("/")
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"base_url must be a valid http(s) URL, got {base_url!r}")
+    return cleaned
 
 
 def _require_env(env_name: str | None) -> str | None:
     if not env_name:
         return None
-    val = os.environ.get(env_name)
+    val = (os.environ.get(env_name) or "").strip()
     if not val:
         raise RuntimeError(
             f"Missing API key environment variable '{env_name}'. "
@@ -70,7 +80,7 @@ class OpenAICompatibleProvider:
         name: str = "openai",
     ) -> None:
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
         self.name = name
@@ -97,7 +107,7 @@ class OpenAICompatibleProvider:
         if not isinstance(message, dict):
             raise RuntimeError(f"OpenAI-compatible response choice missing 'message': {raw!r}")
         content = message.get("content") or ""
-        usage = raw.get("usage", {})
+        usage = raw.get("usage") or {}
         in_tok = int(usage.get("prompt_tokens", 0))
         out_tok = int(usage.get("completion_tokens", 0))
         return ProviderResponse(
@@ -125,7 +135,7 @@ class AnthropicProvider:
         timeout_s: float = 60.0,
     ) -> None:
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
 
@@ -149,10 +159,10 @@ class AnthropicProvider:
         )
         text_parts = [
             block.get("text", "")
-            for block in raw.get("content", [])
-            if block.get("type") == "text"
+            for block in (raw.get("content") or [])
+            if isinstance(block, dict) and block.get("type") == "text"
         ]
-        usage = raw.get("usage", {})
+        usage = raw.get("usage") or {}
         in_tok = int(usage.get("input_tokens", 0))
         out_tok = int(usage.get("output_tokens", 0))
         return ProviderResponse(
@@ -180,7 +190,7 @@ class GeminiProvider:
         timeout_s: float = 60.0,
     ) -> None:
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
 
@@ -200,7 +210,7 @@ class GeminiProvider:
         first_content = (candidates[0].get("content") or {}) if candidates else {}
         parts = first_content.get("parts") or []
         text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-        usage = raw.get("usageMetadata", {})
+        usage = raw.get("usageMetadata") or {}
         in_tok = int(usage.get("promptTokenCount", 0))
         out_tok = int(usage.get("candidatesTokenCount", 0))
         return ProviderResponse(
