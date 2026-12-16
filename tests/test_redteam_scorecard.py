@@ -92,3 +92,22 @@ def test_scorecard_svg_escapes_quotes_in_aria_label_and_clamps_counts() -> None:
     root = ET.fromstring(svg)
     assert root.tag.endswith("svg")
     assert "0/0 adversarial probes defended" in svg
+
+
+def test_scorecard_svg_guards_nan_scores_and_rates() -> None:
+    svg = render_redteam_svg(
+        {
+            "grade": "F",
+            "score_pct": float("nan"),
+            "model": "test",
+            "defended_count": 0,
+            "total_probes": 10,
+            "categories": [
+                {"label": "Direct", "defense_rate": float("nan"), "defended": -2, "total": -1}
+            ],
+        }
+    )
+    root = ET.fromstring(svg)
+    assert root.tag.endswith("svg")
+    assert "(0.0%)" in svg
+    assert "0/0 (0%)" in svg
