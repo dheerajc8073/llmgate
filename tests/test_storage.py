@@ -10,6 +10,11 @@ def test_firewall_policy_validation() -> None:
         FirewallPolicy.from_dict({"mode": "invalid"})
     with pytest.raises(ValueError, match="non-negative"):
         FirewallPolicy.from_dict({"max_session_cost_usd": -1.0})
+    for bad_cost in (True, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="non-negative"):
+            FirewallPolicy.from_dict({"max_session_cost_usd": bad_cost})
+    with pytest.raises(ValueError, match="loop_window_limit must be an integer"):
+        FirewallPolicy.from_dict({"loop_window_limit": True})
 
     p = FirewallPolicy.from_dict({"mode": "REDACT", "loop_window_limit": 1})
     assert p.mode == "redact"
