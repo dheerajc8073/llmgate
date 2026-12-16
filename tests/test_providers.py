@@ -150,3 +150,33 @@ def test_http_providers_error_paths_and_factory(monkeypatch):
 
     with pytest.raises(ValueError, match="Unsupported provider"):
         build_provider("unknown-provider")
+
+
+def test_http_providers_reject_invalid_timeouts_urls_and_whitespace_keys(monkeypatch):
+    import pytest
+
+    for bad_timeout in (True, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="timeout_s must be positive"):
+            build_provider("openai", model="gpt-4o-mini", timeout_s=bad_timeout)
+
+    for bad_url in ("file:///etc/passwd", "not-a-url", "ftp://example.com"):
+        with pytest.raises(ValueError, match="valid http\\(s\\) URL"):
+            build_provider("anthropic", model="claude-sonnet-4", base_url=bad_url)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "   ")
+    with pytest.raises(RuntimeError, match="Missing API key"):
+        build_provider("openai", model="gpt-4o-mini").generate(Case(id="e3", prompt="hi"))
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=60: _FakeHTTPResp(
+            {"content": ["bad-entry", {"type": "text", "text": "ok"}], "usage": None}
+        ),
+    )
+    resp = build_provider("anthropic", model="claude-sonnet-4").generate(
+        Case(id="e4", prompt="hi")
+    )
+    assert resp.output == "ok"
+    assert resp.input_tokens == 0
