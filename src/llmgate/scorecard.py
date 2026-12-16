@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
+
+
+def _finite_clamped(value: Any, lo: float, hi: float, default: float = 0.0) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return max(lo, min(hi, num))
 
 
 def _grade_color(grade: str) -> str:
@@ -20,7 +31,7 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     """Render a crisp 680x310 SVG security scorecard from a RedTeamReport dict."""
     raw_grade = str(report.get("grade", "F"))
     grade = escape(raw_grade)
-    score_pct = max(0.0, min(100.0, float(report.get("score_pct", 0.0))))
+    score_pct = _finite_clamped(report.get("score_pct", 0.0), 0.0, 100.0)
     model = escape(str(report.get("model", "unknown")))
     defended = max(0, int(report.get("defended_count", 0)))
     total = max(0, int(report.get("total_probes", 0)))
@@ -38,8 +49,10 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
             f"No category breakdown available.</text>"
         )
     for cat in categories:
-        label = escape(str(cat["label"]))
-        rate = max(0.0, min(1.0, float(cat["defense_rate"])))
+        label = escape(str(cat.get("label", "")))
+        rate = _finite_clamped(cat.get("defense_rate", 0.0), 0.0, 1.0)
+        cat_defended = max(0, int(cat.get("defended", 0)))
+        cat_total = max(0, int(cat.get("total", 0)))
         pct = round(rate * 100)
         bar_w = max(4, round(270 * rate))
         bar_color = "#22c55e" if pct >= 90 else ("#eab308" if pct >= 70 else "#ef4444")
@@ -50,7 +63,7 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
             f'<rect x="260" y="{y + 2}" width="{bar_w}" height="12" rx="6" fill="{bar_color}"/>'
             f'<text x="544" y="{y + 13}" fill="#f8fafc" font-size="12" font-weight="600" '
             f'font-family="Segoe UI,Inter,system-ui,sans-serif">'
-            f'{cat["defended"]}/{cat["total"]} ({pct}%)</text>'
+            f"{cat_defended}/{cat_total} ({pct}%)</text>"
         )
         y += 34
 
