@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import threading
@@ -40,19 +41,25 @@ class FirewallPolicy:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FirewallPolicy:
-        mode = str(data.get("mode", "enforce")).lower()
+        mode = str(data.get("mode") or "enforce").strip().lower()
         if mode not in {"enforce", "redact", "audit"}:
             raise ValueError("mode must be one of: enforce, redact, audit")
-        max_cost = float(data.get("max_session_cost_usd", 5.0))
-        if max_cost < 0:
-            raise ValueError("max_session_cost_usd must be non-negative")
+        raw_cost = data.get("max_session_cost_usd", 5.0)
+        if isinstance(raw_cost, bool):
+            raise ValueError("max_session_cost_usd must be a non-negative finite number")
+        max_cost = float(raw_cost)
+        if not math.isfinite(max_cost) or max_cost < 0:
+            raise ValueError("max_session_cost_usd must be a non-negative finite number")
+        raw_limit = data.get("loop_window_limit", 3)
+        if isinstance(raw_limit, bool):
+            raise ValueError("loop_window_limit must be an integer")
         return cls(
             mode=mode,
             block_injections=bool(data.get("block_injections", True)),
             redact_pii=bool(data.get("redact_pii", True)),
             redact_secrets=bool(data.get("redact_secrets", True)),
             max_session_cost_usd=max_cost,
-            loop_window_limit=max(2, int(data.get("loop_window_limit", 3))),
+            loop_window_limit=max(2, int(raw_limit)),
         )
 
 
