@@ -116,6 +116,12 @@ def test_regression_comparison_cost_latency_and_newly_passed():
         compare_reports(base_report, curr_report, max_pass_rate_drop=-0.1)
     with pytest.raises(ValueError, match="between 0.0 and 1.0"):
         compare_reports(base_report, curr_report, max_pass_rate_drop=1.5)
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        compare_reports(base_report, curr_report, max_pass_rate_drop=True)
+    with pytest.raises(ValueError, match="non-negative"):
+        compare_reports(base_report, curr_report, max_cost_increase_pct=float("nan"))
+    with pytest.raises(ValueError, match="non-negative"):
+        compare_reports(base_report, curr_report, max_latency_increase_pct=float("inf"))
 
 
 def test_runner_workers_validation_parallel_order_and_gate_budgets():

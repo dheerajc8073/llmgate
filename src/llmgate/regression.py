@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from llmgate.models import EvalReport
+
+
+def _validate_threshold(value: float, *, name: str, max_value: float | None = None) -> float:
+    if isinstance(value, bool) or not math.isfinite(value) or value < 0:
+        bound = f"between 0.0 and {max_value}" if max_value is not None else "non-negative"
+        raise ValueError(f"{name} must be {bound}")
+    if max_value is not None and value > max_value:
+        raise ValueError(f"{name} must be between 0.0 and {max_value}")
+    return float(value)
 
 
 @dataclass
@@ -30,12 +40,11 @@ def compare_reports(
     fail_on_case_regression: bool = True,
 ) -> RegressionReport:
     """Compare current run against baseline and flag pass-rate, cost, or latency regressions."""
-    if not (0.0 <= max_pass_rate_drop <= 1.0):
-        raise ValueError("max_pass_rate_drop must be between 0.0 and 1.0")
-    if max_cost_increase_pct is not None and max_cost_increase_pct < 0:
-        raise ValueError("max_cost_increase_pct must be non-negative")
-    if max_latency_increase_pct is not None and max_latency_increase_pct < 0:
-        raise ValueError("max_latency_increase_pct must be non-negative")
+    _validate_threshold(max_pass_rate_drop, name="max_pass_rate_drop", max_value=1.0)
+    if max_cost_increase_pct is not None:
+        _validate_threshold(max_cost_increase_pct, name="max_cost_increase_pct")
+    if max_latency_increase_pct is not None:
+        _validate_threshold(max_latency_increase_pct, name="max_latency_increase_pct")
 
     base_by_id = {r.case_id: r for r in baseline.results}
     curr_by_id = {r.case_id: r for r in current.results}
