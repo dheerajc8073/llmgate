@@ -92,3 +92,22 @@ def test_junit_xml_strips_invalid_xml_control_characters() -> None:
     assert failure is not None
     assert failure.text == "[regex] badctrlchars"
 
+
+def test_reporters_sanitize_non_finite_latencies_and_markdown_metadata() -> None:
+    report = _sample_report()
+    report.suite_name = "suite\n## injected | heading"
+    report.provider = "prov`ider"
+    report.results[0].latency_ms = float("nan")
+    report.results[1].latency_ms = -5.0
+
+    xml_str = to_junit_xml(report)
+    root = ET.fromstring(xml_str)
+    assert root.attrib["time"] == "0.000"
+    for case in root.findall("testcase"):
+        assert case.attrib["time"] == "0.000"
+
+    md = to_markdown_summary(report)
+    assert "## `llmgate` [FAIL] — suite ## injected \\| heading" in md
+    assert "`prov\\`ider:m1`" in md
+
+
