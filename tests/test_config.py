@@ -69,3 +69,21 @@ def test_load_suite_config_rejects_duplicate_case_ids(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="Duplicate case id"):
         load_suite_config(dup_cfg)
+
+
+def test_load_suite_config_rejects_bool_and_non_finite_gate_thresholds(tmp_path: Path) -> None:
+    bool_rate = tmp_path / "bool_rate.json"
+    bool_rate.write_text('{"name": "bad", "gate": {"min_pass_rate": true}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="min_pass_rate"):
+        load_suite_config(bool_rate)
+
+    nan_cost = tmp_path / "nan_cost.yaml"
+    nan_cost.write_text("name: bad\ngate:\n  max_total_cost_usd: .nan\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_total_cost_usd"):
+        load_suite_config(nan_cost)
+
+    inf_lat = tmp_path / "inf_lat.yaml"
+    inf_lat.write_text("name: bad\ngate:\n  max_avg_latency_ms: .inf\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_avg_latency_ms"):
+        load_suite_config(inf_lat)
+
