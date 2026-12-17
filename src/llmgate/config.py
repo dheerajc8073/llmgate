@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,10 +52,34 @@ def _load_cases_file(path: Path) -> list[dict[str, Any]]:
 
 
 def _resolve_relative(base_dir: Path, raw_path: str | None) -> str | None:
-    if not raw_path:
+    if raw_path is None:
         return None
-    p = Path(raw_path)
+    if not isinstance(raw_path, str):
+        raise ValueError("Path field in suite configuration must be a string")
+    stripped = raw_path.strip()
+    if not stripped:
+        return None
+    p = Path(stripped)
     return str(p if p.is_absolute() else (base_dir / p).resolve())
+
+
+def _parse_gate_float(
+    value: Any,
+    *,
+    field_name: str,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"gate.{field_name} must be a finite number, got {value!r}")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"gate.{field_name} must be a finite number, got {value!r}")
+    if minimum is not None and maximum is not None and not (minimum <= parsed <= maximum):
+        raise ValueError(f"gate.{field_name} must be between {minimum} and {maximum}, got {parsed}")
+    if minimum is not None and parsed < minimum:
+        raise ValueError(f"gate.{field_name} must be non-negative, got {parsed}")
+    return parsed
 
 
 def load_suite_config(path: str | Path) -> SuiteConfig:
@@ -98,30 +123,39 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
     gate_raw = data.get("gate") or {}
     if not isinstance(gate_raw, dict):
         raise ValueError("gate must be a mapping")
-    min_pass_rate = float(gate_raw.get("min_pass_rate", 1.0))
-    if not (0.0 <= min_pass_rate <= 1.0):
-        raise ValueError(f"gate.min_pass_rate must be between 0.0 and 1.0, got {min_pass_rate}")
+    min_pass_rate = _parse_gate_float(
+        gate_raw.get("min_pass_rate", 1.0),
+        field_name="min_pass_rate",
+        minimum=0.0,
+        maximum=1.0,
+    )
     max_total_cost_usd = (
-        float(gate_raw["max_total_cost_usd"])
+        _parse_gate_float(
+            gate_raw["max_total_cost_usd"],
+            field_name="max_total_cost_usd",
+            minimum=0.0,
+        )
         if gate_raw.get("max_total_cost_usd") is not None
         else None
     )
-    if max_total_cost_usd is not None and max_total_cost_usd < 0.0:
-        raise ValueError(f"gate.max_total_cost_usd must be non-negative, got {max_total_cost_usd}")
     max_p95_latency_ms = (
-        float(gate_raw["max_p95_latency_ms"])
+        _parse_gate_float(
+            gate_raw["max_p95_latency_ms"],
+            field_name="max_p95_latency_ms",
+            minimum=0.0,
+        )
         if gate_raw.get("max_p95_latency_ms") is not None
         else None
     )
-    if max_p95_latency_ms is not None and max_p95_latency_ms < 0.0:
-        raise ValueError(f"gate.max_p95_latency_ms must be non-negative, got {max_p95_latency_ms}")
     max_avg_latency_ms = (
-        float(gate_raw["max_avg_latency_ms"])
+        _parse_gate_float(
+            gate_raw["max_avg_latency_ms"],
+            field_name="max_avg_latency_ms",
+            minimum=0.0,
+        )
         if gate_raw.get("max_avg_latency_ms") is not None
         else None
     )
-    if max_avg_latency_ms is not None and max_avg_latency_ms < 0.0:
-        raise ValueError(f"gate.max_avg_latency_ms must be non-negative, got {max_avg_latency_ms}")
     gate = GateThresholds(
         min_pass_rate=min_pass_rate,
         max_total_cost_usd=max_total_cost_usd,
