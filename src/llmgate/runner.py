@@ -31,6 +31,10 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[low] * (1.0 - weight) + sorted_values[high] * weight
 
 
+def _finite_non_neg(value: float) -> float:
+    return value if math.isfinite(value) and value >= 0.0 else 0.0
+
+
 def _evaluate_case(case: Case, provider: Provider) -> CaseResult:
     response = provider.generate(case)
     check_results = [run_check(case, response, spec) for spec in case.checks]
@@ -80,7 +84,7 @@ def run_suite(
     workers: int = 1,
 ) -> EvalReport:
     """Execute all (optionally tag-filtered) cases in a suite and compute the report."""
-    if workers < 1:
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
         raise ValueError(f"workers must be >= 1, got {workers}")
 
     active_provider = provider or build_provider(
@@ -108,9 +112,9 @@ def run_suite(
     passed_count = sum(1 for r in results if r.passed)
     failed_count = total - passed_count
     pass_rate = (passed_count / total) if total else 1.0
-    total_cost = round(sum(r.cost_usd for r in results), 8)
-    total_tokens = sum(r.input_tokens + r.output_tokens for r in results)
-    latencies = sorted(r.latency_ms for r in results)
+    total_cost = round(sum(_finite_non_neg(r.cost_usd) for r in results), 8)
+    total_tokens = sum(max(0, r.input_tokens) + max(0, r.output_tokens) for r in results)
+    latencies = sorted(_finite_non_neg(r.latency_ms) for r in results)
     avg_latency = round(sum(latencies) / total, 2) if total else 0.0
     p95_latency = round(_percentile(latencies, 0.95), 2) if total else 0.0
 
@@ -155,7 +159,13 @@ class EvalSuite:
         self.cases.append(case)
         return self
 
-    def run(self, provider: Provider, *, workers: int = 1) -> EvalReport:
+    def run(
+        self,
+        provider: Provider,
+        *,
+        tags: list[str] | None = None,
+        workers: int = 1,
+    ) -> EvalReport:
         cfg = SuiteConfig(
             name=self.name,
             provider=provider.name,
@@ -163,4 +173,4 @@ class EvalSuite:
             gate=self.gate,
             cases=self.cases,
         )
-        return run_suite(cfg, provider=provider, workers=workers)
+        return run_suite(cfg, provider=provider, tags=tags, workers=workers)

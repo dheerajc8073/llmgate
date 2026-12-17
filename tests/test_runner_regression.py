@@ -143,9 +143,30 @@ def test_runner_workers_validation_parallel_order_and_gate_budgets():
     )
     with pytest.raises(ValueError, match="workers must be >= 1"):
         suite.run(provider, workers=0)
+    with pytest.raises(ValueError, match="workers must be >= 1"):
+        suite.run(provider, workers=True)
 
     report = suite.run(provider, workers=2)
     assert [r.case_id for r in report.results] == ["c1", "c2", "c3"]
     assert not report.gate_passed
     assert any("total_cost_usd" in f for f in report.gate_failures)
     assert any("avg_latency_ms" in f for f in report.gate_failures)
+
+
+def test_eval_suite_run_tags_and_non_finite_metrics():
+    from llmgate.models import ProviderResponse
+
+    suite = EvalSuite(
+        name="tagged",
+        cases=[
+            Case(id="t1", prompt="p1", tags=["smoke"], checks=[CheckSpec("contains", {"value": "p1"})]),
+            Case(id="t2", prompt="p2", tags=["slow"], checks=[CheckSpec("contains", {"value": "p2"})]),
+        ],
+    )
+    provider = CallableProvider(
+        lambda c: ProviderResponse(output=c.prompt, latency_ms=float("nan"), cost_usd=float("inf"))
+    )
+    report = suite.run(provider, tags=["smoke"])
+    assert [r.case_id for r in report.results] == ["t1"]
+    assert report.summary.total_cost_usd == 0.0
+    assert report.summary.avg_latency_ms == 0.0
