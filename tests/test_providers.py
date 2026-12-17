@@ -180,3 +180,25 @@ def test_http_providers_reject_invalid_timeouts_urls_and_whitespace_keys(monkeyp
     )
     assert resp.output == "ok"
     assert resp.input_tokens == 0
+
+
+def test_replay_provider_rejects_invalid_metrics_and_blank_ids(tmp_path):
+    import pytest
+
+    blank_id = tmp_path / "blank.jsonl"
+    blank_id.write_text('{"id": "   ", "output": "x"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="must be an object with 'id'"):
+        ReplayProvider(responses_file=blank_id)
+
+    p_bad_lat = ReplayProvider(responses={"c1": {"output": "ok", "latency_ms": float("nan")}})
+    with pytest.raises(ValueError, match="latency_ms"):
+        p_bad_lat.generate(Case(id="c1", prompt="hi"))
+
+    p_bool_tok = ReplayProvider(responses={"c1": {"output": "ok", "input_tokens": True}})
+    with pytest.raises(ValueError, match="input_tokens"):
+        p_bool_tok.generate(Case(id="c1", prompt="hi"))
+
+    p_neg_cost = ReplayProvider(responses={"c1": {"output": "ok", "cost_usd": -0.01}})
+    with pytest.raises(ValueError, match="cost_usd"):
+        p_neg_cost.generate(Case(id="c1", prompt="hi"))
+
