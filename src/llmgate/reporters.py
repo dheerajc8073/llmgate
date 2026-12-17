@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -17,6 +18,10 @@ _XML_INVALID_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 def _xml_safe(text: str) -> str:
     return _XML_INVALID_RE.sub("", text)
+
+
+def _safe_latency_ms(value: float) -> float:
+    return value if math.isfinite(value) and value >= 0.0 else 0.0
 
 
 def render_console(report: EvalReport, console: Console | None = None) -> None:
@@ -70,16 +75,17 @@ def to_junit_xml(report: EvalReport) -> str:
     """Serialize EvalReport to JUnit XML for CI test reporting."""
     s = report.summary
     suite_attr = quoteattr(_xml_safe(report.suite_name))
+    total_sec = sum(_safe_latency_ms(r.latency_ms) for r in report.results) / 1000.0
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
             f'<testsuite name={suite_attr} '
             f'tests="{s.total}" failures="{s.failed}" errors="0" '
-            f'time="{sum(r.latency_ms for r in report.results) / 1000.0:.3f}">'
+            f'time="{total_sec:.3f}">'
         ),
     ]
     for res in report.results:
-        sec = res.latency_ms / 1000.0
+        sec = _safe_latency_ms(res.latency_ms) / 1000.0
         lines.append(
             f'  <testcase classname={suite_attr} '
             f'name={quoteattr(_xml_safe(res.case_id))} time="{sec:.3f}">'
@@ -102,10 +108,10 @@ def to_markdown_summary(report: EvalReport) -> str:
     s = report.summary
     icon = "PASS" if report.gate_passed else "FAIL"
     lines = [
-        f"## `llmgate` [{icon}] — {report.suite_name}",
+        f"## `llmgate` [{icon}] — {_md_cell(report.suite_name)}",
         "",
         (
-            f"- **Provider / Model:** `{report.provider}:{report.model}`\n"
+            f"- **Provider / Model:** `{_md_cell(report.provider)}:{_md_cell(report.model)}`\n"
             f"- **Pass Rate:** {s.passed}/{s.total} ({s.pass_rate:.1%})\n"
             f"- **Total Tokens / Cost:** {s.total_tokens} tokens / `${s.total_cost_usd:.5f}`\n"
             f"- **Latency (avg / p95):** {s.avg_latency_ms:.1f} ms / {s.p95_latency_ms:.1f} ms"
@@ -128,7 +134,7 @@ def to_markdown_summary(report: EvalReport) -> str:
         lines.append("")
         lines.append("**Gate Failures:**")
         for msg in report.gate_failures:
-            lines.append(f"- {msg}")
+            lines.append(f"- {_md_cell(msg)}")
     return "\n".join(lines) + "\n"
 
 
