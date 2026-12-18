@@ -61,17 +61,22 @@ def compare_reports(
         elif not base_case.passed and curr_case.passed:
             newly_passed.append(cid)
 
-    pass_rate_delta = round(current.summary.pass_rate - baseline.summary.pass_rate, 4)
-    cost_delta = round(current.summary.total_cost_usd - baseline.summary.total_cost_usd, 8)
-    latency_delta = round(current.summary.p95_latency_ms - baseline.summary.p95_latency_ms, 2)
+    raw_pass_delta = current.summary.pass_rate - baseline.summary.pass_rate
+    raw_cost_delta = current.summary.total_cost_usd - baseline.summary.total_cost_usd
+    raw_lat_delta = current.summary.p95_latency_ms - baseline.summary.p95_latency_ms
+    pass_rate_delta = round(raw_pass_delta, 4) if math.isfinite(raw_pass_delta) else 0.0
+    cost_delta = round(raw_cost_delta, 8) if math.isfinite(raw_cost_delta) else 0.0
+    latency_delta = round(raw_lat_delta, 2) if math.isfinite(raw_lat_delta) else 0.0
 
     reasons: list[str] = []
     if fail_on_case_regression and newly_failed:
         reasons.append(f"Regressed case(s) (passed -> failed): {', '.join(newly_failed)}")
 
-    if pass_rate_delta < -abs(max_pass_rate_drop):
+    if not math.isfinite(raw_pass_delta):
+        reasons.append("Pass rate comparison produced non-finite delta")
+    elif raw_pass_delta < -abs(max_pass_rate_drop) - 1e-12:
         reasons.append(
-            f"Pass rate dropped by {-pass_rate_delta:.2%} "
+            f"Pass rate dropped by {-raw_pass_delta:.2%} "
             f"(allowed max drop: {max_pass_rate_drop:.2%})"
         )
 

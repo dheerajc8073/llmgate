@@ -170,3 +170,28 @@ def test_eval_suite_run_tags_and_non_finite_metrics():
     assert [r.case_id for r in report.results] == ["t1"]
     assert report.summary.total_cost_usd == 0.0
     assert report.summary.avg_latency_ms == 0.0
+
+
+def test_compare_reports_catches_sub_rounding_pass_rate_drop_and_non_finite():
+    from dataclasses import replace
+
+    suite = EvalSuite(
+        name="precision",
+        cases=[Case(id="c1", prompt="p", checks=[CheckSpec("contains", {"value": "ok"})])],
+    )
+    base = suite.run(CallableProvider(lambda c: "ok"))
+    slightly_worse = replace(
+        base,
+        summary=replace(base.summary, pass_rate=0.99996),
+    )
+    reg = compare_reports(base, slightly_worse, max_pass_rate_drop=0.0, fail_on_case_regression=False)
+    assert not reg.passed
+    assert any("Pass rate dropped" in r for r in reg.reasons)
+
+    nan_report = replace(
+        base,
+        summary=replace(base.summary, pass_rate=float("nan")),
+    )
+    reg_nan = compare_reports(base, nan_report, fail_on_case_regression=False)
+    assert not reg_nan.passed
+    assert reg_nan.pass_rate_delta == 0.0
