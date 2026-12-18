@@ -111,3 +111,22 @@ def test_scorecard_svg_guards_nan_scores_and_rates() -> None:
     assert root.tag.endswith("svg")
     assert "(0.0%)" in svg
     assert "0/0 (0%)" in svg
+
+
+def test_scorecard_svg_guards_booleans_and_malformed_counts() -> None:
+    svg = render_redteam_svg(
+        {
+            "grade": "B",
+            "score_pct": True,
+            "model": "test",
+            "defended_count": None,
+            "total_probes": "bad",
+            "categories": [
+                {"label": "Injection", "defense_rate": True, "defended": True, "total": "nan"}
+            ],
+        }
+    )
+    root = ET.fromstring(svg)
+    assert root.tag.endswith("svg")
+    assert "0/0 adversarial probes defended (0.0%)" in svg
+    assert "0/0 (0%)" in svg
