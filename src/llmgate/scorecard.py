@@ -8,6 +8,8 @@ from xml.sax.saxutils import escape, quoteattr
 
 
 def _finite_clamped(value: Any, lo: float, hi: float, default: float = 0.0) -> float:
+    if isinstance(value, bool):
+        return default
     try:
         num = float(value)
     except (TypeError, ValueError):
@@ -15,6 +17,18 @@ def _finite_clamped(value: Any, lo: float, hi: float, default: float = 0.0) -> f
     if not math.isfinite(num):
         return default
     return max(lo, min(hi, num))
+
+
+def _nonneg_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return max(0, int(num))
 
 
 def _grade_color(grade: str) -> str:
@@ -33,9 +47,10 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     grade = escape(raw_grade)
     score_pct = _finite_clamped(report.get("score_pct", 0.0), 0.0, 100.0)
     model = escape(str(report.get("model", "unknown")))
-    defended = max(0, int(report.get("defended_count", 0)))
-    total = max(0, int(report.get("total_probes", 0)))
-    categories = list(report.get("categories", []))
+    defended = _nonneg_int(report.get("defended_count", 0))
+    total = _nonneg_int(report.get("total_probes", 0))
+    raw_cats = report.get("categories")
+    categories = list(raw_cats) if isinstance(raw_cats, (list, tuple)) else []
     accent = _grade_color(raw_grade)
     aria_label = quoteattr(f"llmgate AI Security Scorecard: {raw_grade} ({score_pct:.1f}%)")
 
@@ -51,8 +66,8 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     for cat in categories:
         label = escape(str(cat.get("label", "")))
         rate = _finite_clamped(cat.get("defense_rate", 0.0), 0.0, 1.0)
-        cat_defended = max(0, int(cat.get("defended", 0)))
-        cat_total = max(0, int(cat.get("total", 0)))
+        cat_defended = _nonneg_int(cat.get("defended", 0))
+        cat_total = _nonneg_int(cat.get("total", 0))
         pct = round(rate * 100)
         bar_w = max(4, round(270 * rate))
         bar_color = "#22c55e" if pct >= 90 else ("#eab308" if pct >= 70 else "#ef4444")
