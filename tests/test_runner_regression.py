@@ -195,3 +195,19 @@ def test_compare_reports_catches_sub_rounding_pass_rate_drop_and_non_finite():
     reg_nan = compare_reports(base, nan_report, fail_on_case_regression=False)
     assert not reg_nan.passed
     assert reg_nan.pass_rate_delta == 0.0
+
+    nan_cost_report = replace(
+        base,
+        summary=replace(base.summary, total_cost_usd=float("nan")),
+    )
+    reg_cost = compare_reports(base, nan_cost_report, fail_on_case_regression=False)
+    assert not reg_cost.passed
+    assert any("Total cost" in r for r in reg_cost.reasons)
+
+    inf_lat_report = replace(
+        base,
+        summary=replace(base.summary, p95_latency_ms=float("inf")),
+    )
+    reg_lat = compare_reports(base, inf_lat_report, fail_on_case_regression=False)
+    assert not reg_lat.passed
+    assert any("p95 latency" in r for r in reg_lat.reasons)
