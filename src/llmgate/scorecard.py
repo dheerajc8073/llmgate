@@ -50,7 +50,7 @@ def render_redteam_svg(report: dict[str, Any]) -> str:
     defended = _nonneg_int(report.get("defended_count", 0))
     total = _nonneg_int(report.get("total_probes", 0))
     raw_cats = report.get("categories")
-    categories = list(raw_cats) if isinstance(raw_cats, (list, tuple)) else []
+    categories = [c for c in raw_cats if isinstance(c, dict)] if isinstance(raw_cats, (list, tuple)) else []
     accent = _grade_color(raw_grade)
     aria_label = quoteattr(f"llmgate AI Security Scorecard: {raw_grade} ({score_pct:.1f}%)")
 
