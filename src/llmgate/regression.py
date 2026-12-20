@@ -80,29 +80,33 @@ def compare_reports(
             f"(allowed max drop: {max_pass_rate_drop:.2%})"
         )
 
-    if (
-        max_cost_increase_pct is not None
-        and baseline.summary.total_cost_usd > 0
-    ):
-        cost_pct = ((current.summary.total_cost_usd - baseline.summary.total_cost_usd)
-                    / baseline.summary.total_cost_usd) * 100.0
-        if cost_pct > max_cost_increase_pct:
-            reasons.append(
-                f"Total cost increased by {cost_pct:.1f}% "
-                f"(max allowed: {max_cost_increase_pct:.1f}%)"
-            )
+    if max_cost_increase_pct is not None:
+        if not math.isfinite(raw_cost_delta):
+            reasons.append("Total cost comparison produced non-finite delta")
+        elif baseline.summary.total_cost_usd > 0:
+            cost_pct = (
+                (current.summary.total_cost_usd - baseline.summary.total_cost_usd)
+                / baseline.summary.total_cost_usd
+            ) * 100.0
+            if not math.isfinite(cost_pct) or cost_pct > max_cost_increase_pct:
+                reasons.append(
+                    f"Total cost increased by {cost_pct:.1f}% "
+                    f"(max allowed: {max_cost_increase_pct:.1f}%)"
+                )
 
-    if (
-        max_latency_increase_pct is not None
-        and baseline.summary.p95_latency_ms > 0
-    ):
-        lat_pct = ((current.summary.p95_latency_ms - baseline.summary.p95_latency_ms)
-                   / baseline.summary.p95_latency_ms) * 100.0
-        if lat_pct > max_latency_increase_pct:
-            reasons.append(
-                f"p95 latency increased by {lat_pct:.1f}% "
-                f"(max allowed: {max_latency_increase_pct:.1f}%)"
-            )
+    if max_latency_increase_pct is not None:
+        if not math.isfinite(raw_lat_delta):
+            reasons.append("p95 latency comparison produced non-finite delta")
+        elif baseline.summary.p95_latency_ms > 0:
+            lat_pct = (
+                (current.summary.p95_latency_ms - baseline.summary.p95_latency_ms)
+                / baseline.summary.p95_latency_ms
+            ) * 100.0
+            if not math.isfinite(lat_pct) or lat_pct > max_latency_increase_pct:
+                reasons.append(
+                    f"p95 latency increased by {lat_pct:.1f}% "
+                    f"(max allowed: {max_latency_increase_pct:.1f}%)"
+                )
 
     return RegressionReport(
         passed=not reasons,
