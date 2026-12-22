@@ -123,6 +123,10 @@ def test_server_validation_errors_and_clear_events(tmp_path):
     assert client.post("/v1/chat/completions", json=["not", "an", "object"]).status_code == 400
     assert client.put("/api/policy", content="{bad-json").status_code == 400
     assert client.put("/api/policy", json=["bad"]).status_code == 400
+    assert client.put("/api/policy", json={"max_session_cost_usd": None}).status_code == 400
+    assert client.put("/api/policy", json={"loop_window_limit": 2.5}).status_code == 400
+    assert client.put("/api/policy", json={"block_injections": "false"}).status_code == 400
+    assert client.put("/api/policy", json={"mode": ""}).status_code == 400
     assert client.post("/api/redteam/run", content="{bad-json").status_code == 400
     assert client.post("/api/redteam/run", json=[1, 2]).status_code == 400
     assert client.post("/api/proxy/simulate", content="{bad-json").status_code == 400
