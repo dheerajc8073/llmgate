@@ -202,3 +202,95 @@ def test_replay_provider_rejects_invalid_metrics_and_blank_ids(tmp_path):
     with pytest.raises(ValueError, match="cost_usd"):
         p_neg_cost.generate(Case(id="c1", prompt="hi"))
 
+
+def test_http_providers_reject_blank_models_and_non_object_json(monkeypatch) -> None:
+    import pytest
+
+    for prov in ("openai", "anthropic", "gemini"):
+        with pytest.raises(ValueError, match="model must be a non-empty string"):
+            build_provider(prov, model="   ")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    class _RawResp:
+        def __init__(self, payload) -> None:
+            self._buf = io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+        def read(self) -> bytes:
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    for non_dict in ([], "error", None):
+        monkeypatch.setattr(
+            urllib.request,
+            "urlopen",
+            lambda req, timeout=60, body=non_dict: _RawResp(body),
+        )
+        for prov, model in (
+            ("openai", "gpt-4o-mini"),
+            ("anthropic", "claude-sonnet-4"),
+            ("gemini", "gemini-2.5-flash"),
+        ):
+            with pytest.raises(RuntimeError, match="Expected JSON object response"):
+                build_provider(prov, model=model).generate(Case(id="nd", prompt="hi"))
+
+
+def test_http_providers_handle_null_usage_and_malformed_blocks(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def fake_urlopen(req, timeout=60):
+        url = req.full_url
+        if "chat/completions" in url:
+            return _FakeHTTPResp(
+                {
+                    "model": None,
+                    "choices": [{"message": {"content": None}}],
+                    "usage": {"prompt_tokens": None, "completion_tokens": -5},
+                }
+            )
+        if "/v1/messages" in url:
+            return _FakeHTTPResp(
+                {
+                    "model": None,
+                    "content": "not-a-list",
+                    "usage": {"input_tokens": True, "output_tokens": "bad"},
+                }
+            )
+        return _FakeHTTPResp(
+            {
+                "candidates": [{"content": {"parts": ["bad", {"text": None}, {"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": None, "candidatesTokenCount": "7"},
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    case = Case(id="edge", prompt="hi")
+
+    openai_resp = build_provider("openai", model="gpt-4o-mini").generate(case)
+    assert openai_resp.output == ""
+    assert openai_resp.model == "gpt-4o-mini"
+    assert openai_resp.input_tokens == 0
+    assert openai_resp.output_tokens == 0
+    assert openai_resp.cost_usd == 0.0
+
+    anthropic_resp = build_provider("anthropic", model="claude-sonnet-4").generate(case)
+    assert anthropic_resp.output == ""
+    assert anthropic_resp.model == "claude-sonnet-4"
+    assert anthropic_resp.input_tokens == 0
+    assert anthropic_resp.output_tokens == 0
+
+    gemini_resp = build_provider("gemini", model="gemini-2.5-flash").generate(case)
+    assert gemini_resp.output == "ok"
+    assert gemini_resp.input_tokens == 0
+    assert gemini_resp.output_tokens == 7
+
+
