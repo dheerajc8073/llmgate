@@ -57,3 +57,29 @@ def test_store_tiebreaks_identical_timestamps_lifo(tmp_path: Path) -> None:
         store.list_eval_runs(limit=0)
     with pytest.raises(ValueError, match="limit must be >= 1"):
         store.list_redteam_runs(limit=0)
+    for fn in (store.list_proxy_events, store.list_eval_runs, store.list_redteam_runs):
+        with pytest.raises(ValueError, match="limit must be >= 1"):
+            fn(limit=True)
+
+
+def test_firewall_policy_rejects_malformed_types_and_null_fields() -> None:
+    with pytest.raises(ValueError, match="policy must be a mapping"):
+        FirewallPolicy.from_dict(["not-a-dict"])  # type: ignore[arg-type]
+
+    for bad_mode in (None, "", "   ", 123):
+        with pytest.raises(ValueError, match="mode must be one of"):
+            FirewallPolicy.from_dict({"mode": bad_mode})
+
+    for bad_cost in (None, "1.5", [], {}):
+        with pytest.raises(ValueError, match="max_session_cost_usd"):
+            FirewallPolicy.from_dict({"max_session_cost_usd": bad_cost})
+
+    for bad_limit in (None, "3", 2.5, float("inf"), float("nan"), []):
+        with pytest.raises(ValueError, match="loop_window_limit must be an integer"):
+            FirewallPolicy.from_dict({"loop_window_limit": bad_limit})
+
+    for flag in ("block_injections", "redact_pii", "redact_secrets"):
+        for bad_val in ("false", "true", None, 1):
+            with pytest.raises(ValueError, match=f"{flag} must be a boolean"):
+                FirewallPolicy.from_dict({flag: bad_val})
+

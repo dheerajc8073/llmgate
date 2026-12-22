@@ -25,6 +25,23 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
     return DEFAULT_DB_PATH
 
 
+def _parse_bool_flag(data: dict[str, Any], key: str, default: bool = True) -> bool:
+    """Validate an optional boolean policy flag without truthy string coercion."""
+    if key not in data:
+        return default
+    val = data[key]
+    if not isinstance(val, bool):
+        raise ValueError(f"{key} must be a boolean")
+    return val
+
+
+def _validate_limit(limit: int) -> int:
+    """Validate a positive integer query limit, rejecting booleans."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit must be >= 1")
+    return limit
+
+
 @dataclass
 class FirewallPolicy:
     """Live configurable proxy firewall & budget policy."""
@@ -41,25 +58,33 @@ class FirewallPolicy:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FirewallPolicy:
-        mode = str(data.get("mode") or "enforce").strip().lower()
+        if not isinstance(data, dict):
+            raise ValueError("policy must be a mapping")
+        if "mode" in data:
+            raw_mode = data["mode"]
+            if not isinstance(raw_mode, str) or not raw_mode.strip():
+                raise ValueError("mode must be one of: enforce, redact, audit")
+            mode = raw_mode.strip().lower()
+        else:
+            mode = "enforce"
         if mode not in {"enforce", "redact", "audit"}:
             raise ValueError("mode must be one of: enforce, redact, audit")
         raw_cost = data.get("max_session_cost_usd", 5.0)
-        if isinstance(raw_cost, bool):
+        if isinstance(raw_cost, bool) or not isinstance(raw_cost, (int, float)):
             raise ValueError("max_session_cost_usd must be a non-negative finite number")
         max_cost = float(raw_cost)
         if not math.isfinite(max_cost) or max_cost < 0:
             raise ValueError("max_session_cost_usd must be a non-negative finite number")
         raw_limit = data.get("loop_window_limit", 3)
-        if isinstance(raw_limit, bool):
+        if isinstance(raw_limit, bool) or not isinstance(raw_limit, int):
             raise ValueError("loop_window_limit must be an integer")
         return cls(
             mode=mode,
-            block_injections=bool(data.get("block_injections", True)),
-            redact_pii=bool(data.get("redact_pii", True)),
-            redact_secrets=bool(data.get("redact_secrets", True)),
+            block_injections=_parse_bool_flag(data, "block_injections", True),
+            redact_pii=_parse_bool_flag(data, "redact_pii", True),
+            redact_secrets=_parse_bool_flag(data, "redact_secrets", True),
             max_session_cost_usd=max_cost,
-            loop_window_limit=max(2, int(raw_limit)),
+            loop_window_limit=max(2, raw_limit),
         )
 
 
@@ -213,8 +238,7 @@ class GateStore:
         return record
 
     def list_proxy_events(self, limit: int = 100) -> list[dict[str, Any]]:
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
+        limit = _validate_limit(limit)
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM proxy_events ORDER BY created_at DESC, rowid DESC LIMIT ?",
@@ -282,8 +306,7 @@ class GateStore:
         return run_id
 
     def list_eval_runs(self, limit: int = 30) -> list[dict[str, Any]]:
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
+        limit = _validate_limit(limit)
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM eval_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
@@ -336,8 +359,7 @@ class GateStore:
         return run_id
 
     def list_redteam_runs(self, limit: int = 30) -> list[dict[str, Any]]:
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
+        limit = _validate_limit(limit)
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM redteam_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
