@@ -21,6 +21,32 @@ def _validate_timeout(timeout_s: float) -> float:
     return timeout_s
 
 
+def _validate_model(model: str) -> str:
+    """Validate that a configured model identifier is a non-empty string."""
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(f"model must be a non-empty string, got {model!r}")
+    return model.strip()
+
+
+def _as_mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _parse_token_count(usage: dict[str, Any], key: str) -> int:
+    """Safely extract a non-negative integer token count from a usage mapping."""
+    raw_val = usage.get(key)
+    if raw_val is None or isinstance(raw_val, bool):
+        return 0
+    if isinstance(raw_val, (int, float)):
+        return max(0, int(raw_val)) if math.isfinite(raw_val) else 0
+    if isinstance(raw_val, str):
+        try:
+            return max(0, int(raw_val.strip()))
+        except ValueError:
+            return 0
+    return 0
+
+
 def _validate_base_url(base_url: str) -> str:
     cleaned = base_url.strip().rstrip("/")
     parsed = urllib.parse.urlparse(cleaned)
@@ -63,6 +89,10 @@ def _post_json(
         raw = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Invalid JSON response from {url}: {exc.msg}") from exc
+    if not isinstance(raw, dict):
+        raise RuntimeError(
+            f"Expected JSON object response from {url}, got {type(raw).__name__}"
+        )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return raw, elapsed_ms
 
@@ -79,7 +109,7 @@ class OpenAICompatibleProvider:
         timeout_s: float = 60.0,
         name: str = "openai",
     ) -> None:
-        self.model = model
+        self.model = _validate_model(model)
         self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
@@ -106,13 +136,14 @@ class OpenAICompatibleProvider:
         message = choices[0].get("message") if isinstance(choices[0], dict) else None
         if not isinstance(message, dict):
             raise RuntimeError(f"OpenAI-compatible response choice missing 'message': {raw!r}")
-        content = message.get("content") or ""
-        usage = raw.get("usage") or {}
-        in_tok = int(usage.get("prompt_tokens", 0))
-        out_tok = int(usage.get("completion_tokens", 0))
+        raw_content = message.get("content")
+        content = "" if raw_content is None else str(raw_content)
+        usage = _as_mapping(raw.get("usage"))
+        in_tok = _parse_token_count(usage, "prompt_tokens")
+        out_tok = _parse_token_count(usage, "completion_tokens")
         return ProviderResponse(
             output=content,
-            model=str(raw.get("model", self.model)),
+            model=str(raw.get("model") or self.model),
             latency_ms=round(elapsed_ms, 2),
             input_tokens=in_tok,
             output_tokens=out_tok,
@@ -134,7 +165,7 @@ class AnthropicProvider:
         api_key_env: str = "ANTHROPIC_API_KEY",
         timeout_s: float = 60.0,
     ) -> None:
-        self.model = model
+        self.model = _validate_model(model)
         self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
@@ -157,17 +188,21 @@ class AnthropicProvider:
         raw, elapsed_ms = _post_json(
             f"{self.base_url}/v1/messages", payload, headers, self.timeout_s
         )
+        raw_content = raw.get("content")
+        blocks = raw_content if isinstance(raw_content, list) else []
         text_parts = [
-            block.get("text", "")
-            for block in (raw.get("content") or [])
-            if isinstance(block, dict) and block.get("type") == "text"
+            str(block.get("text", ""))
+            for block in blocks
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and block.get("text") is not None
         ]
-        usage = raw.get("usage") or {}
-        in_tok = int(usage.get("input_tokens", 0))
-        out_tok = int(usage.get("output_tokens", 0))
+        usage = _as_mapping(raw.get("usage"))
+        in_tok = _parse_token_count(usage, "input_tokens")
+        out_tok = _parse_token_count(usage, "output_tokens")
         return ProviderResponse(
             output="".join(text_parts),
-            model=str(raw.get("model", self.model)),
+            model=str(raw.get("model") or self.model),
             latency_ms=round(elapsed_ms, 2),
             input_tokens=in_tok,
             output_tokens=out_tok,
@@ -189,7 +224,7 @@ class GeminiProvider:
         api_key_env: str = "GEMINI_API_KEY",
         timeout_s: float = 60.0,
     ) -> None:
-        self.model = model
+        self.model = _validate_model(model)
         self.base_url = _validate_base_url(base_url)
         self.api_key_env = api_key_env
         self.timeout_s = _validate_timeout(timeout_s)
@@ -206,13 +241,20 @@ class GeminiProvider:
 
         url = f"{self.base_url}/v1beta/models/{self.model}:generateContent"
         raw, elapsed_ms = _post_json(url, payload, headers, self.timeout_s)
-        candidates = raw.get("candidates") or []
-        first_content = (candidates[0].get("content") or {}) if candidates else {}
-        parts = first_content.get("parts") or []
-        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-        usage = raw.get("usageMetadata") or {}
-        in_tok = int(usage.get("promptTokenCount", 0))
-        out_tok = int(usage.get("candidatesTokenCount", 0))
+        raw_candidates = raw.get("candidates")
+        candidates = raw_candidates if isinstance(raw_candidates, list) else []
+        first_candidate = _as_mapping(candidates[0]) if candidates else {}
+        first_content = _as_mapping(first_candidate.get("content"))
+        raw_parts = first_content.get("parts")
+        parts = raw_parts if isinstance(raw_parts, list) else []
+        text = "".join(
+            str(p.get("text", ""))
+            for p in parts
+            if isinstance(p, dict) and p.get("text") is not None
+        )
+        usage = _as_mapping(raw.get("usageMetadata"))
+        in_tok = _parse_token_count(usage, "promptTokenCount")
+        out_tok = _parse_token_count(usage, "candidatesTokenCount")
         return ProviderResponse(
             output=text,
             model=self.model,
