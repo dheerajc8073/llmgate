@@ -211,3 +211,60 @@ def test_compare_reports_catches_sub_rounding_pass_rate_drop_and_non_finite():
     reg_lat = compare_reports(base, inf_lat_report, fail_on_case_regression=False)
     assert not reg_lat.passed
     assert any("p95 latency" in r for r in reg_lat.reasons)
+
+
+def test_evaluate_gate_fails_on_non_finite_metrics_and_sanitizes_case_results():
+    import math
+
+    from llmgate.models import ProviderResponse, SuiteSummary
+    from llmgate.runner import evaluate_gate
+
+    gate = GateThresholds(
+        min_pass_rate=0.9,
+        max_total_cost_usd=1.0,
+        max_p95_latency_ms=100.0,
+        max_avg_latency_ms=50.0,
+    )
+    nan_summary = SuiteSummary(
+        total=1,
+        passed=1,
+        failed=0,
+        pass_rate=float("nan"),
+        total_cost_usd=float("nan"),
+        total_tokens=10,
+        avg_latency_ms=float("inf"),
+        p95_latency_ms=float("nan"),
+    )
+    failures = evaluate_gate(nan_summary, gate)
+    assert len(failures) == 4
+    assert any("pass_rate is non-finite" in f for f in failures)
+    assert any("total_cost_usd is non-finite" in f for f in failures)
+    assert any("p95_latency_ms is non-finite" in f for f in failures)
+    assert any("avg_latency_ms is non-finite" in f for f in failures)
+
+    suite = EvalSuite(
+        name="sanitize",
+        cases=[Case(id="c1", prompt="p1", checks=[CheckSpec("contains", {"value": "ok"})])],
+    )
+    report = suite.run(
+        CallableProvider(
+            lambda c: ProviderResponse(
+                output="ok",
+                latency_ms=float("nan"),
+                cost_usd=float("inf"),
+                input_tokens=-5,
+                output_tokens=-2,
+            )
+        )
+    )
+    case_res = report.results[0]
+    assert math.isfinite(case_res.latency_ms) and case_res.latency_ms == 0.0
+    assert math.isfinite(case_res.cost_usd) and case_res.cost_usd == 0.0
+    assert case_res.input_tokens == 0
+    assert case_res.output_tokens == 0
+    parsed = json.loads(
+        report.to_json(),
+        parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)),
+    )
+    assert parsed["results"][0]["latency_ms"] == 0.0
+

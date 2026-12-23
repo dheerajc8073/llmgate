@@ -25,16 +25,31 @@ _TYPE_MAP: dict[str, type | tuple[type, ...]] = {
     "object": dict,
 }
 
-_FENCED_JSON_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.I)
+_FENCED_JSON_RE = re.compile(r"```(json)?\s*([\s\S]*?)```", re.I)
 
 
 def _extract_json_text(text: str, extract_fenced: bool) -> str:
     stripped = text.strip()
     if extract_fenced and not stripped.startswith(("{", "[")):
-        match = _FENCED_JSON_RE.search(stripped)
-        if match:
-            return match.group(1).strip()
+        matches = list(_FENCED_JSON_RE.finditer(stripped))
+        if matches:
+            ordered = sorted(matches, key=lambda m: 0 if m.group(1) else 1)
+            for match in ordered:
+                candidate = match.group(2).strip()
+                try:
+                    json.loads(candidate)
+                    return candidate
+                except json.JSONDecodeError:
+                    continue
+            return ordered[0].group(2).strip()
     return stripped
+
+
+def _validate_schema_types(schema: dict[str, Any]) -> None:
+    for expected in schema.values():
+        expected_lower = str(expected).lower()
+        if expected_lower != "null" and expected_lower not in _TYPE_MAP:
+            raise ValueError(f"Unsupported json_valid schema type: {expected!r}")
 
 
 def _matches_type(value: Any, expected: str) -> bool:
@@ -49,15 +64,27 @@ def _matches_type(value: Any, expected: str) -> bool:
     return isinstance(value, target)
 
 
+def _extract_substring_values(params: dict[str, Any], check_name: str) -> list[str]:
+    has_values = "values" in params and params["values"] is not None
+    if has_values:
+        raw_values = params["values"]
+        if not isinstance(raw_values, (list, tuple)):
+            raise ValueError(f"{check_name} 'values' must be a list")
+        values = [str(v) for v in raw_values if v is not None]
+    else:
+        values = []
+    if not values and "value" in params and params["value"] is not None:
+        values = [str(params["value"])]
+    if not values:
+        raise ValueError(f"{check_name} requires 'value' or non-empty 'values'")
+    return values
+
+
 @register_evaluator("contains")
 def check_contains(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    values = [str(v) for v in params.get("values", [])]
-    if not values and "value" in params:
-        values = [str(params["value"])]
-    if not values:
-        raise ValueError("contains requires 'value' or non-empty 'values'")
+    values = _extract_substring_values(params, "contains")
     case_sensitive = bool(params.get("case_sensitive", False))
     mode = str(params.get("mode", "all")).lower()
     if mode not in {"all", "any"}:
@@ -88,11 +115,7 @@ def check_contains(
 def check_not_contains(
     case: Case, response: ProviderResponse, params: dict[str, Any]
 ) -> CheckResult:
-    values = [str(v) for v in params.get("values", [])]
-    if not values and "value" in params:
-        values = [str(params["value"])]
-    if not values:
-        raise ValueError("not_contains requires 'value' or non-empty 'values'")
+    values = _extract_substring_values(params, "not_contains")
     case_sensitive = bool(params.get("case_sensitive", False))
 
     haystack = response.output if case_sensitive else response.output.lower()
@@ -175,7 +198,25 @@ def _require_limit_int(params: dict[str, Any], check_name: str) -> int:
     raw = params["limit"]
     if isinstance(raw, bool):
         raise ValueError(f"{check_name} 'limit' cannot be a boolean")
-    limit = int(raw)
+    if isinstance(raw, float):
+        if not math.isfinite(raw) or not raw.is_integer():
+            raise ValueError(
+                f"{check_name} 'limit' must be a finite integer, got {raw!r}"
+            )
+        limit = int(raw)
+    elif isinstance(raw, int):
+        limit = raw
+    elif isinstance(raw, str):
+        try:
+            limit = int(raw.strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"{check_name} 'limit' must be a non-negative integer, got {raw!r}"
+            ) from exc
+    else:
+        raise ValueError(
+            f"{check_name} 'limit' must be a non-negative integer, got {raw!r}"
+        )
     if limit < 0:
         raise ValueError(f"{check_name} 'limit' must be >= 0, got {limit}")
     return limit
@@ -187,7 +228,12 @@ def _require_limit_float(params: dict[str, Any], check_name: str) -> float:
     raw = params["limit"]
     if isinstance(raw, bool):
         raise ValueError(f"{check_name} 'limit' cannot be a boolean")
-    limit = float(raw)
+    try:
+        limit = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{check_name} 'limit' must be finite and >= 0, got {raw!r}"
+        ) from exc
     if not math.isfinite(limit) or limit < 0.0:
         raise ValueError(f"{check_name} 'limit' must be finite and >= 0, got {limit!r}")
     return limit
@@ -210,6 +256,7 @@ def check_json_valid(
         schema = {}
     elif isinstance(raw_schema, dict):
         schema = dict(raw_schema)
+        _validate_schema_types(schema)
     else:
         raise ValueError("json_valid 'schema' must be a dict")
 
