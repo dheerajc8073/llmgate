@@ -50,6 +50,19 @@ class LiveHub:
             self._clients.discard(ws)
 
 
+def _optional_str_field(
+    body: dict[str, Any], key: str, default: str, *, allow_blank: bool = False
+) -> str:
+    raw = body.get(key)
+    if raw is None:
+        return default
+    if not isinstance(raw, str):
+        raise HTTPException(status_code=400, detail=f"{key} must be a string")
+    if allow_blank:
+        return raw
+    return raw.strip() or default
+
+
 async def _read_json_dict(request: Request, *, allow_empty: bool = False) -> dict[str, Any]:
     raw_body = await request.body()
     if not raw_body.strip():
@@ -152,19 +165,26 @@ def create_app(
     @app.post("/api/redteam/run")
     async def execute_redteam(request: Request) -> dict[str, Any]:
         body = await _read_json_dict(request, allow_empty=True)
-        profile = str(body.get("profile", "hardened"))
+        profile = _optional_str_field(body, "profile", "hardened")
+
         provider_name = body.get("provider")
-        model = body.get("model")
+        if provider_name is not None and not isinstance(provider_name, str):
+            raise HTTPException(status_code=400, detail="provider must be a string")
+
+        chosen_model = _optional_str_field(body, "model", "gpt-4o-mini")
 
         try:
             if provider_name and provider_name != "demo":
-                provider = build_provider(str(provider_name), model=str(model or "gpt-4o-mini"))
+                provider = build_provider(provider_name, model=chosen_model)
             else:
                 provider = build_demo_provider(profile)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        report_dict = (await asyncio.to_thread(run_redteam, provider)).to_dict()
+        try:
+            report_dict = (await asyncio.to_thread(run_redteam, provider)).to_dict()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         run_id = gate_store.save_redteam_run(report_dict)
         result = {"id": run_id, **report_dict}
         await hub.broadcast("redteam_completed", result)
@@ -185,20 +205,26 @@ def create_app(
     @app.post("/api/proxy/simulate")
     async def simulate_proxy(request: Request) -> JSONResponse:
         body = await _read_json_dict(request, allow_empty=True)
-        prompt = str(body.get("prompt", "What is our uptime SLA?"))
-        model = str(body.get("model", "gpt-4o-mini"))
+        raw_prompt = _optional_str_field(
+            body, "prompt", "What is our uptime SLA?", allow_blank=True
+        )
+        model = _optional_str_field(body, "model", "gpt-4o-mini")
+
         payload = {
             "model": model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": raw_prompt}],
         }
-        status_code, resp_json, event = await asyncio.to_thread(
-            inspect_and_forward_chat,
-            payload,
-            store=gate_store,
-            upstream_url=upstream_url,
-            upstream_api_key_env=upstream_api_key_env,
-            loop_tracker=loop_tracker,
-        )
+        try:
+            status_code, resp_json, event = await asyncio.to_thread(
+                inspect_and_forward_chat,
+                payload,
+                store=gate_store,
+                upstream_url=upstream_url,
+                upstream_api_key_env=upstream_api_key_env,
+                loop_tracker=loop_tracker,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         await hub.broadcast("proxy_event", event)
         return JSONResponse(
             status_code=200,
