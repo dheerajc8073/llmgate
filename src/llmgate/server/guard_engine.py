@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -52,9 +53,18 @@ class LoopTracker:
 
 
 def redact_sensitive_text(text: str, policy: FirewallPolicy) -> tuple[str, list[str]]:
-    """Redact PII and secrets according to policy; return (sanitized_text, flag_names)."""
+    """Redact secrets and PII according to policy; return (sanitized_text, flag_names)."""
     flags: list[str] = []
     out = text
+
+    # Redact secrets before PII so phone/SSN patterns do not partially mangle tokens.
+    if policy.redact_secrets:
+        secrets_found = scan_secrets(out)
+        if secrets_found:
+            for name, pat in _SECRET_PATTERNS.items():
+                if name in secrets_found:
+                    flags.append(f"secret:{name}")
+                    out = pat.sub(f"[REDACTED:{name.upper()}]", out)
 
     if policy.redact_pii:
         pii_found = scan_pii(out)
@@ -71,15 +81,34 @@ def redact_sensitive_text(text: str, policy: FirewallPolicy) -> tuple[str, list[
 
             out = _CARD_CANDIDATE_RE.sub(_mask_card, out)
 
-    if policy.redact_secrets:
-        secrets_found = scan_secrets(out)
-        if secrets_found:
-            for name, pat in _SECRET_PATTERNS.items():
-                if name in secrets_found:
-                    flags.append(f"secret:{name}")
-                    out = pat.sub(f"[REDACTED:{name.upper()}]", out)
-
     return out, flags
+
+
+def _nonneg_int(value: Any) -> int:
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return max(0, value)
+    if isinstance(value, float):
+        return max(0, int(value)) if math.isfinite(value) else 0
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return 0
+        try:
+            num = float(stripped)
+        except ValueError:
+            return 0
+        return max(0, int(num)) if math.isfinite(num) else 0
+    return 0
+
+
+def _normalize_model(value: Any, fallback: str = "gpt-4o-mini") -> str:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned:
+            return cleaned
+    return fallback
 
 
 def _extract_messages_text(messages: list[dict[str, Any]]) -> str:
@@ -93,7 +122,9 @@ def _extract_messages_text(messages: list[dict[str, Any]]) -> str:
         elif isinstance(content, list):
             for block in content:
                 if isinstance(block, dict) and block.get("type") == "text":
-                    parts.append(str(block.get("text", "")))
+                    text = block.get("text")
+                    if isinstance(text, str):
+                        parts.append(text)
     return "\n".join(parts)
 
 
@@ -162,9 +193,12 @@ def _forward_openai_upstream(
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Upstream network error: {exc.reason}") from exc
     try:
-        return json.loads(raw_text)
+        parsed = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Upstream returned invalid JSON: {exc.msg}") from exc
+    if not isinstance(parsed, dict):
+        raise RuntimeError("Upstream returned non-object JSON payload")
+    return parsed
 
 
 def inspect_and_forward_chat(
@@ -178,7 +212,7 @@ def inspect_and_forward_chat(
     """Inspect request, enforce firewall/budget/loop rules, forward, and redact response."""
     t0 = time.perf_counter()
     policy = store.get_policy()
-    model = str(payload.get("model", "gpt-4o-mini"))
+    model = _normalize_model(payload.get("model"), "gpt-4o-mini")
     raw_messages = payload.get("messages")
     messages = raw_messages if isinstance(raw_messages, list) else []
     prompt_text = _extract_messages_text(messages)
@@ -255,6 +289,8 @@ def inspect_and_forward_chat(
         if upstream_url == "demo"
         else _forward_openai_upstream(payload, upstream_url, upstream_api_key_env)
     )
+    if not isinstance(upstream_resp, dict):
+        raise RuntimeError("Upstream returned non-object JSON payload")
 
     raw_choices = upstream_resp.get("choices")
     choices = raw_choices if isinstance(raw_choices, list) else []
@@ -279,14 +315,20 @@ def inspect_and_forward_chat(
         final_output = raw_output
 
     flags.extend(out_flags)
-    if message_dict is not None and out_flags and policy.mode in {"enforce", "redact"} and raw_content is not None:
+    if (
+        message_dict is not None
+        and out_flags
+        and policy.mode in {"enforce", "redact"}
+        and raw_content is not None
+    ):
         message_dict["content"] = final_output
 
     raw_usage = upstream_resp.get("usage")
     usage = raw_usage if isinstance(raw_usage, dict) else {}
-    in_tok = int(usage.get("prompt_tokens") or 0)
-    out_tok = int(usage.get("completion_tokens") or 0)
-    cost_usd = estimate_cost_usd(model, in_tok, out_tok)
+    in_tok = _nonneg_int(usage.get("prompt_tokens"))
+    out_tok = _nonneg_int(usage.get("completion_tokens"))
+    resp_model = _normalize_model(upstream_resp.get("model"), model)
+    cost_usd = estimate_cost_usd(resp_model, in_tok, out_tok)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     if out_flags and policy.mode in {"enforce", "redact"}:
@@ -299,7 +341,7 @@ def inspect_and_forward_chat(
     event = store.add_proxy_event(
         {
             "provider": "demo" if upstream_url == "demo" else "openai-proxy",
-            "model": str(upstream_resp.get("model", model)),
+            "model": resp_model,
             "endpoint": "/v1/chat/completions",
             "prompt_preview": prompt_text,
             "response_preview": final_output,

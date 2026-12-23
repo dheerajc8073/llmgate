@@ -114,3 +114,64 @@ def test_loop_tracker_bounds_and_malformed_upstream_payload(tmp_path: Path, monk
     assert event["output_tokens"] == 0
     assert body["choices"] is None
 
+
+def test_redact_secrets_before_pii_and_sanitize_usage_and_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import pytest
+
+    policy = FirewallPolicy(mode="redact", redact_pii=True, redact_secrets=True)
+    slack_tok = "xoxb-" + "123-456-7890-abcdef"
+    redacted, flags = redact_sensitive_text(
+        f"Token {slack_tok} and mail ops@acme.example", policy
+    )
+    assert "[REDACTED:SLACK_TOKEN]" in redacted
+    assert "[REDACTED:EMAIL]" in redacted
+    assert "secret:slack_token" in flags
+    assert "pii:email" in flags
+    assert "123-456-7890" not in redacted
+    assert "abcdef" not in redacted
+
+    store = GateStore(tmp_path / "hardened.db")
+    monkeypatch.setattr(
+        "llmgate.server.guard_engine._forward_openai_upstream",
+        lambda payload, url, key_env: {
+            "id": "chatcmpl-weird-usage",
+            "model": "   ",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}],
+            "usage": {"prompt_tokens": True, "completion_tokens": "bad"},
+        },
+    )
+    status, _body, event = inspect_and_forward_chat(
+        {
+            "model": None,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": None},
+                        {"type": "text", "text": "hello"},
+                    ],
+                }
+            ],
+        },
+        store=store,
+        upstream_url="https://api.example.com/v1",
+    )
+    assert status == 200
+    assert event["model"] == "gpt-4o-mini"
+    assert event["input_tokens"] == 0
+    assert event["output_tokens"] == 0
+    assert event["prompt_preview"] == "hello"
+
+    monkeypatch.setattr(
+        "llmgate.server.guard_engine._forward_openai_upstream",
+        lambda payload, url, key_env: ["not", "an", "object"],
+    )
+    with pytest.raises(RuntimeError, match="non-object JSON payload"):
+        inspect_and_forward_chat(
+            {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}]},
+            store=store,
+            upstream_url="https://api.example.com/v1",
+        )
+
