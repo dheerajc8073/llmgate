@@ -135,3 +135,30 @@ def test_server_validation_errors_and_clear_events(tmp_path):
 
     assert client.delete("/api/events").status_code == 200
     assert client.get("/api/events").json() == []
+
+
+def test_server_proxy_simulate_and_redteam_error_handling(tmp_path, monkeypatch):
+    store = GateStore(tmp_path / "errors.db")
+    app = create_app(store=store, upstream_url="https://api.example.com/v1")
+    client = TestClient(app)
+
+    assert client.post("/api/proxy/simulate", json={"prompt": 123}).status_code == 400
+    assert client.post("/api/proxy/simulate", json={"model": ["bad"]}).status_code == 400
+    assert client.post("/api/redteam/run", json={"profile": 42}).status_code == 400
+    assert client.post("/api/redteam/run", json={"provider": 42}).status_code == 400
+    assert client.post("/api/redteam/run", json={"model": 42}).status_code == 400
+    assert client.post("/api/redteam/run", json={"profile": None}).status_code == 200
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("upstream down")
+
+    monkeypatch.setattr("llmgate.server.app.inspect_and_forward_chat", _boom)
+    sim_err = client.post("/api/proxy/simulate", json={"prompt": None, "model": None})
+    assert sim_err.status_code == 502
+    assert "upstream down" in sim_err.json()["detail"]
+
+    monkeypatch.setattr("llmgate.server.app.run_redteam", _boom)
+    rt_err = client.post("/api/redteam/run", json={"profile": "hardened"})
+    assert rt_err.status_code == 502
+    assert "upstream down" in rt_err.json()["detail"]
+
