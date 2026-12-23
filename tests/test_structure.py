@@ -105,3 +105,51 @@ def test_structure_limit_and_null_schema_validation():
     with pytest.raises(ValueError, match="cannot be a boolean"):
         run_check(case, resp, CheckSpec("min_words", {"limit": True}))
 
+
+def test_structure_substring_validation_int_limits_and_multi_fenced_json():
+    import pytest
+
+    case = Case(id="st7", prompt="p")
+    resp = ProviderResponse(output="Sample text")
+
+    with pytest.raises(ValueError, match="'values' must be a list"):
+        run_check(case, resp, CheckSpec("contains", {"values": "Sample"}))
+
+    with pytest.raises(ValueError, match="'values' must be a list"):
+        run_check(case, resp, CheckSpec("not_contains", {"values": "bad"}))
+
+    with pytest.raises(ValueError, match="requires 'value' or non-empty 'values'"):
+        run_check(case, resp, CheckSpec("contains", {"values": None, "value": None}))
+
+    with pytest.raises(ValueError, match="must be a finite integer"):
+        run_check(case, resp, CheckSpec("max_words", {"limit": float("inf")}))
+
+    with pytest.raises(ValueError, match="must be a finite integer"):
+        run_check(case, resp, CheckSpec("min_words", {"limit": 2.5}))
+
+    with pytest.raises(ValueError, match="must be a non-negative integer"):
+        run_check(case, resp, CheckSpec("max_tokens", {"limit": "not-an-int"}))
+
+    with pytest.raises(ValueError, match="must be finite and >= 0"):
+        run_check(case, resp, CheckSpec("max_cost_usd", {"limit": "bad"}))
+
+    multi_fence = ProviderResponse(
+        output=(
+            "Notes:\n```text\nnot json here\n```\n"
+            "Result:\n```json\n{\"status\": \"ok\", \"count\": 3}\n```"
+        )
+    )
+    assert run_check(
+        case,
+        multi_fence,
+        CheckSpec("json_valid", {"schema": {"status": "str", "count": "int"}}),
+    ).passed
+
+    with pytest.raises(ValueError, match="Unsupported json_valid schema type"):
+        run_check(
+            case,
+            ProviderResponse(output='{"status": "ok"}'),
+            CheckSpec("json_valid", {"schema": {"missing": "bogus_type"}}),
+        )
+
+
