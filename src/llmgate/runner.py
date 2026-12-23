@@ -35,6 +35,10 @@ def _finite_non_neg(value: float) -> float:
     return value if math.isfinite(value) and value >= 0.0 else 0.0
 
 
+def _nonneg_int(value: int) -> int:
+    return max(0, value) if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def _evaluate_case(case: Case, provider: Provider) -> CaseResult:
     response = provider.generate(case)
     check_results = [run_check(case, response, spec) for spec in case.checks]
@@ -45,10 +49,10 @@ def _evaluate_case(case: Case, provider: Provider) -> CaseResult:
         output=response.output,
         model=response.model,
         passed=passed,
-        latency_ms=response.latency_ms,
-        input_tokens=response.input_tokens,
-        output_tokens=response.output_tokens,
-        cost_usd=response.cost_usd,
+        latency_ms=_finite_non_neg(response.latency_ms),
+        input_tokens=_nonneg_int(response.input_tokens),
+        output_tokens=_nonneg_int(response.output_tokens),
+        cost_usd=_finite_non_neg(response.cost_usd),
         checks=check_results,
         tags=list(case.tags),
     )
@@ -57,22 +61,33 @@ def _evaluate_case(case: Case, provider: Provider) -> CaseResult:
 def evaluate_gate(summary: SuiteSummary, gate: GateThresholds) -> list[str]:
     """Return human-readable gate failure messages; empty list means gate passed."""
     failures: list[str] = []
-    if summary.pass_rate < gate.min_pass_rate:
+    if not math.isfinite(summary.pass_rate):
+        failures.append("pass_rate is non-finite")
+    elif summary.pass_rate < gate.min_pass_rate:
         failures.append(
             f"pass_rate {summary.pass_rate:.2%} < min_pass_rate {gate.min_pass_rate:.2%}"
         )
-    if gate.max_total_cost_usd is not None and summary.total_cost_usd > gate.max_total_cost_usd:
-        failures.append(
-            f"total_cost_usd ${summary.total_cost_usd:.6f} > max ${gate.max_total_cost_usd:.6f}"
-        )
-    if gate.max_p95_latency_ms is not None and summary.p95_latency_ms > gate.max_p95_latency_ms:
-        failures.append(
-            f"p95_latency_ms {summary.p95_latency_ms:.1f} > max {gate.max_p95_latency_ms:.1f}"
-        )
-    if gate.max_avg_latency_ms is not None and summary.avg_latency_ms > gate.max_avg_latency_ms:
-        failures.append(
-            f"avg_latency_ms {summary.avg_latency_ms:.1f} > max {gate.max_avg_latency_ms:.1f}"
-        )
+    if gate.max_total_cost_usd is not None:
+        if not math.isfinite(summary.total_cost_usd):
+            failures.append("total_cost_usd is non-finite")
+        elif summary.total_cost_usd > gate.max_total_cost_usd:
+            failures.append(
+                f"total_cost_usd ${summary.total_cost_usd:.6f} > max ${gate.max_total_cost_usd:.6f}"
+            )
+    if gate.max_p95_latency_ms is not None:
+        if not math.isfinite(summary.p95_latency_ms):
+            failures.append("p95_latency_ms is non-finite")
+        elif summary.p95_latency_ms > gate.max_p95_latency_ms:
+            failures.append(
+                f"p95_latency_ms {summary.p95_latency_ms:.1f} > max {gate.max_p95_latency_ms:.1f}"
+            )
+    if gate.max_avg_latency_ms is not None:
+        if not math.isfinite(summary.avg_latency_ms):
+            failures.append("avg_latency_ms is non-finite")
+        elif summary.avg_latency_ms > gate.max_avg_latency_ms:
+            failures.append(
+                f"avg_latency_ms {summary.avg_latency_ms:.1f} > max {gate.max_avg_latency_ms:.1f}"
+            )
     return failures
 
 
