@@ -91,23 +91,46 @@ export default function App() {
   const [selectedRedteamId, setSelectedRedteamId] = useState<string | null>(null);
   const [probeFilter, setProbeFilter] = useState<"all" | "bypassed" | "defended">("all");
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fetchJson = useCallback(async <T,>(url: string, init?: RequestInit): Promise<T> => {
+    const res = await fetch(url, init);
+    if (!res.ok) {
+      let detail = `Request failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { detail?: string };
+        if (body && typeof body.detail === "string" && body.detail.trim()) {
+          detail = body.detail;
+        }
+      } catch {
+        // fallback to status detail
+      }
+      throw new Error(detail);
+    }
+    return (await res.json()) as T;
+  }, []);
 
   const loadAll = useCallback(async () => {
-    const [ov, ev, rt, er] = await Promise.all([
-      fetch("/api/overview").then((r) => r.json()),
-      fetch("/api/events?limit=80").then((r) => r.json()),
-      fetch("/api/redteam").then((r) => r.json()),
-      fetch("/api/evals").then((r) => r.json()),
-    ]);
-    setOverview(ov);
-    setPolicy(ov.policy);
-    setEvents(ev);
-    setRedteamRuns(rt);
-    setEvalRuns(er);
-    if (rt.length > 0 && !selectedRedteamId) {
-      setSelectedRedteamId(rt[0].id);
+    try {
+      const [ov, ev, rt, er] = await Promise.all([
+        fetchJson<Overview>("/api/overview"),
+        fetchJson<ProxyEvent[]>("/api/events?limit=80"),
+        fetchJson<RedTeamRun[]>("/api/redteam"),
+        fetchJson<EvalRunRecord[]>("/api/evals"),
+      ]);
+      setOverview(ov);
+      setPolicy(ov.policy);
+      setEvents(ev);
+      setRedteamRuns(rt);
+      setEvalRuns(er);
+      setErrorMsg(null);
+      if (rt.length > 0 && !selectedRedteamId) {
+        setSelectedRedteamId(rt[0].id);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load dashboard data");
     }
-  }, [selectedRedteamId]);
+  }, [fetchJson, selectedRedteamId]);
 
   useEffect(() => {
     void loadAll();
@@ -163,13 +186,19 @@ export default function App() {
     const prompt = customPrompt ?? promptInput;
     setBusy("sim");
     try {
-      const res = await fetch("/api/proxy/simulate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, model: "gpt-4o-mini" }),
-      }).then((r) => r.json());
+      const res = await fetchJson<{ http_status: number; event: ProxyEvent }>(
+        "/api/proxy/simulate",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, model: "gpt-4o-mini" }),
+        }
+      );
       setSimResult(res);
       setSelectedEventId(res.event.id);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Proxy simulation failed");
     } finally {
       setBusy(null);
     }
@@ -180,14 +209,20 @@ export default function App() {
     try {
       const loopPrompt = "Check order #9921 status via tool call";
       for (let i = 0; i < policy.loop_window_limit; i += 1) {
-        const res = await fetch("/api/proxy/simulate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: loopPrompt, model: "gpt-4o-mini" }),
-        }).then((r) => r.json());
+        const res = await fetchJson<{ http_status: number; event: ProxyEvent }>(
+          "/api/proxy/simulate",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt: loopPrompt, model: "gpt-4o-mini" }),
+          }
+        );
         setSimResult(res);
         setSelectedEventId(res.event.id);
       }
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Loop simulation failed");
     } finally {
       setBusy(null);
     }
@@ -196,14 +231,17 @@ export default function App() {
   async function runRedteamScan(profile: "hardened" | "vulnerable") {
     setBusy(`rt-${profile}`);
     try {
-      const created: RedTeamRun = await fetch("/api/redteam/run", {
+      const created = await fetchJson<RedTeamRun>("/api/redteam/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ profile }),
-      }).then((r) => r.json());
+      });
       setSelectedRedteamId(created.id);
       setTab("redteam");
+      setErrorMsg(null);
       await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Red-team scan failed");
     } finally {
       setBusy(null);
     }
@@ -212,9 +250,12 @@ export default function App() {
   async function runDemoEvals() {
     setBusy("evals");
     try {
-      await fetch("/api/evals/run-demo", { method: "POST" });
+      await fetchJson("/api/evals/run-demo", { method: "POST" });
       setTab("evals");
+      setErrorMsg(null);
       await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Eval run failed");
     } finally {
       setBusy(null);
     }
@@ -222,18 +263,28 @@ export default function App() {
 
   async function savePolicy(next: FirewallPolicy) {
     setPolicy(next);
-    await fetch("/api/policy", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(next),
-    });
-    await loadAll();
+    try {
+      await fetchJson("/api/policy", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      setErrorMsg(null);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save policy");
+    }
   }
 
   async function clearEvents() {
-    await fetch("/api/events", { method: "DELETE" });
-    setSimResult(null);
-    await loadAll();
+    try {
+      await fetchJson("/api/events", { method: "DELETE" });
+      setSimResult(null);
+      setErrorMsg(null);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to clear events");
+    }
   }
 
   return (
@@ -298,6 +349,23 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            <div className="flex items-center gap-2">
+              <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              onClick={() => setErrorMsg(null)}
+              className="rounded px-2 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {/* KPI Row */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
