@@ -170,3 +170,31 @@ def test_cli_redteam_min_score_failure_and_diff_regression(tmp_path):
 
     diff_fail = runner.invoke(app, ["diff", str(base_report), str(curr_report)])
     assert diff_fail.exit_code == 1
+
+
+def test_cli_handles_malformed_reports_and_invalid_options_cleanly(tmp_path):
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+
+    non_obj_json = tmp_path / "list.json"
+    non_obj_json.write_text("[]", encoding="utf-8")
+
+    diff_bad = runner.invoke(app, ["diff", str(bad_json), str(non_obj_json)])
+    assert diff_bad.exit_code == 1
+    assert diff_bad.exception is None or isinstance(diff_bad.exception, SystemExit)
+
+    rt_bad_profile = runner.invoke(
+        app, ["redteam", "--provider", "demo", "--demo-profile", "unknown"]
+    )
+    assert rt_bad_profile.exit_code == 1
+    assert isinstance(rt_bad_profile.exception, SystemExit)
+
+    rt_bad_score = runner.invoke(app, ["redteam", "--min-score", "150"])
+    assert rt_bad_score.exit_code == 1
+
+    ct_unknown = runner.invoke(
+        app,
+        ["check-text", "--output", "hello", "--check", "nonexistent_check", "--json"],
+    )
+    assert ct_unknown.exit_code == 1
+    assert "error" in ct_unknown.stdout
