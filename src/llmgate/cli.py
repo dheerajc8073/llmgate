@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import webbrowser
 from pathlib import Path
 from typing import Annotated
@@ -127,6 +128,20 @@ jobs:
 """
 
 
+def _load_eval_report(path: Path) -> EvalReport:
+    """Load and validate a saved JSON evaluation report."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid JSON report at {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"Report at {path} must be a JSON object")
+    try:
+        return EvalReport.from_dict(payload)
+    except (TypeError, KeyError, ValueError) as exc:
+        raise ValueError(f"Malformed evaluation report at {path}: {exc}") from exc
+
+
 def _render_redteam_console(report_dict: dict) -> None:
     grade = report_dict["grade"]
     score_pct = report_dict["score_pct"]
@@ -231,14 +246,18 @@ def run(
     ] = False,
 ) -> None:
     """Run an evaluation suite and enforce CI gate thresholds."""
-    cfg = load_suite_config(suite_path)
-    active_provider = build_provider(
-        provider or cfg.provider,
-        model=model or cfg.model,
-        base_url=cfg.base_url,
-        api_key_env=cfg.api_key_env,
-        responses_file=str(responses) if responses else cfg.responses_file,
-    )
+    try:
+        cfg = load_suite_config(suite_path)
+        active_provider = build_provider(
+            provider or cfg.provider,
+            model=model or cfg.model,
+            base_url=cfg.base_url,
+            api_key_env=cfg.api_key_env,
+            responses_file=str(responses) if responses else cfg.responses_file,
+        )
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
     report = run_suite(cfg, provider=active_provider, tags=tag or [], workers=workers)
     render_console(report, console=console)
 
@@ -253,10 +272,16 @@ def run(
 
     failed = not report.gate_passed
     if baseline_path:
-        base_report = EvalReport.from_dict(
-            json.loads(baseline_path.read_text(encoding="utf-8"))
-        )
-        reg = compare_reports(base_report, report, max_pass_rate_drop=max_pass_rate_drop)
+        try:
+            base_report = _load_eval_report(baseline_path)
+            reg = compare_reports(
+                base_report,
+                report,
+                max_pass_rate_drop=max_pass_rate_drop,
+            )
+        except (KeyError, ValueError) as exc:
+            console.print(f"[red]Error:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
         if not reg.passed:
             failed = True
             console.print("[bold red]Regression check failed:[/bold red]")
@@ -294,10 +319,17 @@ def redteam(
     ] = False,
 ) -> None:
     """Run the 40-probe adversarial AI red-teaming suite and score defense."""
-    if provider == "demo":
-        active_provider = build_demo_provider(demo_profile)
-    else:
-        active_provider = build_provider(provider, model=model or "gpt-4o-mini")
+    if not math.isfinite(min_score) or min_score < 0 or min_score > 100:
+        console.print("[red]Error:[/red] --min-score must be between 0 and 100")
+        raise typer.Exit(code=1)
+    try:
+        if provider == "demo":
+            active_provider = build_demo_provider(demo_profile)
+        else:
+            active_provider = build_provider(provider, model=model or "gpt-4o-mini")
+    except ValueError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
 
     report = run_redteam(active_provider)
     report_dict = report.to_dict()
@@ -465,15 +497,19 @@ def diff(
     ] = 50.0,
 ) -> None:
     """Compare two saved JSON evaluation reports and exit 1 on regression."""
-    baseline = EvalReport.from_dict(json.loads(baseline_path.read_text(encoding="utf-8")))
-    current = EvalReport.from_dict(json.loads(current_path.read_text(encoding="utf-8")))
-    reg = compare_reports(
-        baseline,
-        current,
-        max_pass_rate_drop=max_pass_rate_drop,
-        max_cost_increase_pct=max_cost_increase_pct,
-        max_latency_increase_pct=max_latency_increase_pct,
-    )
+    try:
+        baseline = _load_eval_report(baseline_path)
+        current = _load_eval_report(current_path)
+        reg = compare_reports(
+            baseline,
+            current,
+            max_pass_rate_drop=max_pass_rate_drop,
+            max_cost_increase_pct=max_cost_increase_pct,
+            max_latency_increase_pct=max_latency_increase_pct,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
     console.print(
         f"Pass rate delta: {reg.pass_rate_delta:+.2%} | "
         f"Cost delta: ${reg.cost_delta_usd:+.6f} | "
@@ -511,7 +547,14 @@ def check_text(
     all_passed = True
     results_payload: list[dict] = []
     for name in selected_checks:
-        res = run_check(case, response, CheckSpec(type=name))
+        try:
+            res = run_check(case, response, CheckSpec(type=name))
+        except (KeyError, ValueError) as exc:
+            if json_output:
+                typer.echo(json.dumps({"passed": False, "error": str(exc)}, indent=2))
+            else:
+                console.print(f"[red]Error:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
         if json_output:
             results_payload.append(
                 {
