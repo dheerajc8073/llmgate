@@ -159,8 +159,18 @@ def test_eval_suite_run_tags_and_non_finite_metrics():
     suite = EvalSuite(
         name="tagged",
         cases=[
-            Case(id="t1", prompt="p1", tags=["smoke"], checks=[CheckSpec("contains", {"value": "p1"})]),
-            Case(id="t2", prompt="p2", tags=["slow"], checks=[CheckSpec("contains", {"value": "p2"})]),
+            Case(
+                id="t1",
+                prompt="p1",
+                tags=["smoke"],
+                checks=[CheckSpec("contains", {"value": "p1"})],
+            ),
+            Case(
+                id="t2",
+                prompt="p2",
+                tags=["slow"],
+                checks=[CheckSpec("contains", {"value": "p2"})],
+            ),
         ],
     )
     provider = CallableProvider(
@@ -184,7 +194,12 @@ def test_compare_reports_catches_sub_rounding_pass_rate_drop_and_non_finite():
         base,
         summary=replace(base.summary, pass_rate=0.99996),
     )
-    reg = compare_reports(base, slightly_worse, max_pass_rate_drop=0.0, fail_on_case_regression=False)
+    reg = compare_reports(
+        base,
+        slightly_worse,
+        max_pass_rate_drop=0.0,
+        fail_on_case_regression=False,
+    )
     assert not reg.passed
     assert any("Pass rate dropped" in r for r in reg.reasons)
 
