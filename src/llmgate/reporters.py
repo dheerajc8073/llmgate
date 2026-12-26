@@ -100,7 +100,13 @@ def to_junit_xml(report: EvalReport) -> str:
 
 
 def _md_cell(text: str) -> str:
-    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|").replace("`", "\\`")
+    return (
+        text.replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("|", "\\|")
+        .replace("`", "\\`")
+    )
 
 
 def to_markdown_summary(report: EvalReport) -> str:
