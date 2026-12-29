@@ -87,3 +87,24 @@ def test_load_suite_config_rejects_bool_and_non_finite_gate_thresholds(tmp_path:
     with pytest.raises(ValueError, match="max_avg_latency_ms"):
         load_suite_config(inf_lat)
 
+
+def test_load_suite_config_reports_malformed_jsonl_yaml_and_non_dict_cases(tmp_path: Path) -> None:
+    malformed_suite = tmp_path / "broken.json"
+    malformed_suite.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="Malformed suite configuration"):
+        load_suite_config(malformed_suite)
+
+    malformed_jsonl = tmp_path / "broken.jsonl"
+    malformed_jsonl.write_text('{"id": "c1", "prompt": "ok"}\n{broken\n', encoding="utf-8")
+    suite_jsonl = tmp_path / "s_jsonl.yaml"
+    suite_jsonl.write_text("name: s\ncases_file: broken.jsonl\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid JSON on line 2"):
+        load_suite_config(suite_jsonl)
+
+    bad_yaml_cases = tmp_path / "cases.yaml"
+    bad_yaml_cases.write_text("- 123\n", encoding="utf-8")
+    suite_yaml = tmp_path / "s_yaml.yaml"
+    suite_yaml.write_text("name: s\ncases_file: cases.yaml\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be mappings"):
+        load_suite_config(suite_yaml)
+
