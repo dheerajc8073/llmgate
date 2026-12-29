@@ -162,3 +162,27 @@ def test_server_proxy_simulate_and_redteam_error_handling(tmp_path, monkeypatch)
     assert rt_err.status_code == 502
     assert "upstream down" in rt_err.json()["detail"]
 
+
+def test_server_svg_disposition_sanitization_and_demo_eval_errors(tmp_path, monkeypatch):
+    store = GateStore(tmp_path / "svg_test.db")
+    monkeypatch.setattr(
+        store,
+        "get_redteam_run",
+        lambda run_id: {"grade": "A", "score_pct": 95.0, "model": "demo", "categories": []},
+    )
+    app = create_app(store=store, upstream_url="demo")
+    client = TestClient(app)
+
+    svg = client.get('/api/redteam/bad"id;hack/svg')
+    assert svg.status_code == 200
+    disp = svg.headers["content-disposition"]
+    assert 'filename="llmgate-bad-id-hack.svg"' in disp
+
+    def _bad_cfg(_path):
+        raise ValueError("broken yaml")
+
+    monkeypatch.setattr("llmgate.server.app.load_suite_config", _bad_cfg)
+    demo_err = client.post("/api/evals/run-demo")
+    assert demo_err.status_code == 400
+    assert "broken yaml" in demo_err.json()["detail"]
+
