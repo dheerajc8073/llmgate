@@ -36,18 +36,31 @@ def _load_cases_file(path: Path) -> list[dict[str, Any]]:
         for lineno, line in enumerate(raw.splitlines(), start=1):
             line = line.strip()
             if line:
-                parsed = json.loads(line)
+                try:
+                    parsed = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"Invalid JSON on line {lineno} of {path}: {exc}"
+                    ) from exc
                 if not isinstance(parsed, dict):
                     raise ValueError(f"Case on line {lineno} of {path} must be a JSON object")
                 items.append(parsed)
         return items
-    data = yaml.safe_load(raw)
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML in cases file {path}: {exc}") from exc
     if data is None:
         return []
     if isinstance(data, list):
+        if any(not isinstance(item, dict) for item in data):
+            raise ValueError(f"All case entries in {path} must be mappings")
         return data
     if isinstance(data, dict) and isinstance(data.get("cases"), list):
-        return data["cases"]
+        cases_list = data["cases"]
+        if any(not isinstance(item, dict) for item in cases_list):
+            raise ValueError(f"All case entries in {path} must be mappings")
+        return cases_list
     raise ValueError(f"Unsupported cases file format: {path}")
 
 
@@ -88,11 +101,14 @@ def load_suite_config(path: str | Path) -> SuiteConfig:
     if not cfg_path.is_file():
         raise FileNotFoundError(f"Suite config file not found: {cfg_path}")
     raw_text = cfg_path.read_text(encoding="utf-8")
-    data = (
-        json.loads(raw_text)
-        if cfg_path.suffix.lower() == ".json"
-        else yaml.safe_load(raw_text)
-    )
+    try:
+        data = (
+            json.loads(raw_text)
+            if cfg_path.suffix.lower() == ".json"
+            else yaml.safe_load(raw_text)
+        )
+    except (json.JSONDecodeError, yaml.YAMLError) as exc:
+        raise ValueError(f"Malformed suite configuration at {cfg_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"Suite config must be a mapping: {cfg_path}")
 
