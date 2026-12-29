@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -148,13 +149,16 @@ def create_app(
             repo_root / "examples" / "security_guardrails.yaml",
         ]
         saved: list[dict[str, Any]] = []
-        for path in examples:
-            if not path.exists():
-                continue
-            cfg = load_suite_config(path)
-            report = (await asyncio.to_thread(run_suite, cfg)).to_dict()
-            run_id = gate_store.save_eval_run(report)
-            saved.append({"id": run_id, **report})
+        try:
+            for path in examples:
+                if not path.exists():
+                    continue
+                cfg = load_suite_config(path)
+                report = (await asyncio.to_thread(run_suite, cfg)).to_dict()
+                run_id = gate_store.save_eval_run(report)
+                saved.append({"id": run_id, **report})
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         await hub.broadcast("eval_completed", {"count": len(saved)})
         return {"runs": saved}
 
@@ -196,10 +200,11 @@ def create_app(
         if run_data is None:
             raise HTTPException(status_code=404, detail="Red-team run not found")
         svg = render_redteam_svg(run_data)
+        safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", run_id).strip("-") or "report"
         return Response(
             content=svg,
             media_type="image/svg+xml",
-            headers={"Content-Disposition": f'inline; filename="llmgate-{run_id}.svg"'},
+            headers={"Content-Disposition": f'inline; filename="llmgate-{safe_id}.svg"'},
         )
 
     @app.post("/api/proxy/simulate")
@@ -265,13 +270,18 @@ def create_app(
     def serve_spa(full_path: str) -> FileResponse | HTMLResponse:
         index_file = ui_dir / "index.html"
         if index_file.exists():
-            candidate = (ui_dir / full_path).resolve()
-            if (
-                full_path
-                and candidate.is_file()
-                and ui_dir.resolve() in candidate.parents
-            ):
-                return FileResponse(str(candidate))
+            if "\x00" not in full_path:
+                try:
+                    candidate = (ui_dir / full_path).resolve()
+                except (OSError, ValueError):
+                    candidate = None
+                if (
+                    full_path
+                    and candidate is not None
+                    and candidate.is_file()
+                    and ui_dir.resolve() in candidate.parents
+                ):
+                    return FileResponse(str(candidate))
             return FileResponse(str(index_file))
         return HTMLResponse(
             "<html><body style='background:#0b1120;color:#e2e8f0;font-family:sans-serif;"
